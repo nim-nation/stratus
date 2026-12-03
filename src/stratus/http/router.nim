@@ -1,0 +1,262 @@
+## stratus/http/router — routes, mounts and the manifest.
+##
+## A Router is a value builder. seal() flattens it into a Sealed: one route
+## list with its middleware already composed, a renderer per subtree, and a
+## manifest that docs and tooling can consume.
+
+import std/[result, strutils]
+import std/http/httpmsg
+import stratus/dep
+import ./types
+import ./exchange
+
+type
+  Route* = object
+    meth*: string
+    methodTag*: TagId
+    pattern*: string
+    segments*: seq[string]
+    handler*: Handler
+    middleware*: seq[Handler]
+    renderer*: FaultRenderer
+
+  RouteInfo* = object
+    meth*: string
+    path*: string
+
+  Manifest* = object
+    routes*: seq[RouteInfo]
+
+  Router* = ref object
+    entries*: seq[Route]
+    middleware*: seq[Handler]
+    mounts*: seq[(string, Router)]
+    renderer*: FaultRenderer
+
+  App* = ref object
+    graph*: Graph
+    router*: Router
+    tags*: HttpTags
+
+  Sealed* = ref object
+    graph*: Graph
+    tags*: HttpTags
+    routes*: seq[Route]
+    manifest*: Manifest
+    prefixes*: seq[(string, FaultRenderer)]
+    defaultRenderer*: FaultRenderer
+
+# ------------------------------------------------------------- helpers --
+
+proc splitPath(p: string): seq[string] =
+  result = @[]
+  let parts = p.split('/')
+  var i = 0
+  while i < parts.len:
+    if parts[i].len > 0:
+      result.add parts[i]
+    inc i
+
+proc joinPath(a, b: string): string =
+  if a.len == 0:
+    result = b
+  elif b.len == 0:
+    result = a
+  else:
+    result = a
+    if result[result.len - 1] != '/':
+      result.add "/"
+    var i = 0
+    while i < b.len and b[i] == '/': inc i
+    while i < b.len:
+      result.add b[i]
+      inc i
+
+proc paramName(seg: string): string =
+  result = ""
+  var i = 1
+  while i < seg.len:
+    result.add seg[i]
+    inc i
+
+proc isParam(seg: string): bool =
+  result = seg.len > 0 and seg[0] == ':'
+
+# -------------------------------------------------------------- router --
+
+proc routes*(): Router =
+  Router(entries: @[], middleware: @[], mounts: @[], renderer: problemJson())
+
+proc use*(r: Router; h: Handler): Router =
+  r.middleware.add h
+  result = r
+
+proc use*(r: Router; f: FaultRenderer): Router =
+  ## A renderer is mounted, not sniffed: this subtree speaks this format.
+  r.renderer = f
+  result = r
+
+proc mount*(r: Router; prefix: string; sub: Router): Router =
+  r.mounts.add (prefix, sub)
+  result = r
+
+proc addRoute(r: Router; meth: string; mt: TagId; path: string; h: Handler): Router =
+  r.entries.add Route(meth: meth, methodTag: mt, pattern: path,
+                      segments: splitPath(path), handler: h,
+                      middleware: @[], renderer: problemJson())
+  result = r
+
+proc get*(r: Router; path: string; h: Handler): Router =
+  r.addRoute("GET", tag(mGet), path, h)
+
+proc post*(r: Router; path: string; h: Handler): Router =
+  r.addRoute("POST", tag(mPost), path, h)
+
+proc put*(r: Router; path: string; h: Handler): Router =
+  r.addRoute("PUT", tag(mPut), path, h)
+
+proc delete*(r: Router; path: string; h: Handler): Router =
+  r.addRoute("DELETE", tag(mDelete), path, h)
+
+proc patch*(r: Router; path: string; h: Handler): Router =
+  r.addRoute("PATCH", tag(mPatch), path, h)
+
+# ------------------------------------------------------------------ app --
+
+proc stratus*(g: Graph): App =
+  App(graph: g, router: routes(), tags: newHttpTags())
+
+proc use*(a: App; h: Handler): App =
+  discard a.router.use(h)
+  result = a
+
+proc use*(a: App; f: FaultRenderer): App =
+  discard a.router.use(f)
+  result = a
+
+proc mount*(a: App; prefix: string; sub: Router): App =
+  discard a.router.mount(prefix, sub)
+  result = a
+
+# ---------------------------------------------------------------- seal --
+
+proc flatten(r: Router; prefix: string; inherited: seq[Handler];
+             inheritedRenderer: FaultRenderer; acc: var seq[Route];
+             prefixes: var seq[(string, FaultRenderer)]) =
+  var mw = inherited
+  var i = 0
+  while i < r.middleware.len:
+    mw.add r.middleware[i]
+    inc i
+
+  let rend = r.renderer
+  if prefix.len > 0:
+    prefixes.add (prefix, rend)
+
+  i = 0
+  while i < r.entries.len:
+    var rt = r.entries[i]
+    rt.pattern = joinPath(prefix, rt.pattern)
+    rt.segments = splitPath(rt.pattern)
+    rt.middleware = mw
+    rt.renderer = rend
+    acc.add rt
+    inc i
+
+  i = 0
+  while i < r.mounts.len:
+    flatten(r.mounts[i][1], joinPath(prefix, r.mounts[i][0]), mw, rend, acc, prefixes)
+    inc i
+
+proc seal*(a: App): Result[Sealed, DepError] =
+  case a.graph.seal()
+  of Err(e):
+    return err[Sealed, DepError](e)
+  of Ok(g):
+    var flat: seq[Route] = @[]
+    var prefixes: seq[(string, FaultRenderer)] = @[]
+    flatten(a.router, "", @[], problemJson(), flat, prefixes)
+    var man = Manifest(routes: @[])
+    var i = 0
+    while i < flat.len:
+      man.routes.add RouteInfo(meth: flat[i].meth, path: flat[i].pattern)
+      inc i
+    result = ok[Sealed, DepError](
+      Sealed(graph: g, tags: a.tags, routes: flat, manifest: man,
+             prefixes: prefixes, defaultRenderer: problemJson()))
+
+proc manifest*(s: Sealed): Manifest =
+  result = s.manifest
+
+proc routeCount*(s: Sealed): int =
+  result = s.routes.len
+
+# -------------------------------------------------------------- dispatch --
+
+proc sameMethod(a, b: TagId; methA, methB: string): bool =
+  if a.uint32 == 0'u32 or b.uint32 == 0'u32:
+    result = methA == methB
+  else:
+    result = a == b
+
+proc matchSegments(route: seq[string]; path: seq[string];
+                   params: var seq[(string, string)]): bool =
+  if route.len != path.len: return false
+  var i = 0
+  while i < route.len:
+    let rs = route[i]
+    if isParam(rs):
+      params.add (paramName(rs), path[i])
+    elif rs != path[i]:
+      return false
+    inc i
+  result = true
+
+proc findRoute(s: Sealed; x: Exchange; params: var seq[(string, string)]): int =
+  let path = splitPath(x.req.path)
+  var i = 0
+  while i < s.routes.len:
+    let rt = s.routes[i]
+    if sameMethod(rt.methodTag, x.req.methodTag, rt.meth, x.req.meth):
+      if matchSegments(rt.segments, path, params):
+        return i
+    inc i
+  result = -1
+
+proc rendererFor(s: Sealed; path: string): FaultRenderer =
+  result = s.defaultRenderer
+  var best = -1
+  var i = 0
+  while i < s.prefixes.len:
+    let p = s.prefixes[i][0]
+    var match = path == p
+    if not match and path.len > p.len and path.startsWith(p):
+      match = path[p.len] == '/'
+    if match and p.len > best:
+      best = p.len
+      result = s.prefixes[i][1]
+    inc i
+
+proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
+  var params: seq[(string, string)] = @[]
+  let idx = s.findRoute(x, params)
+  if idx < 0:
+    x.renderer = s.rendererFor(x.req.path)
+    x.fail(notFound(x.req.meth & " " & x.req.path))
+    return
+
+  let rt = s.routes[idx]
+  x.params = params
+  x.renderer = rt.renderer
+
+  var i = 0
+  while i < rt.middleware.len:
+    if x.isAnswered: return
+    rt.middleware[i](x)
+    inc i
+
+  if not x.isAnswered:
+    rt.handler(x)
+
+  if not x.isAnswered:
+    x.fail(notFound(x.req.meth & " " & x.req.path))

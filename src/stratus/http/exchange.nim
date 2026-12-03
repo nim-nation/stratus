@@ -1,0 +1,150 @@
+## stratus/http/exchange — the request/response exchange.
+##
+## No socket here: a Request is a value, so a handler can be driven in a test
+## by building one. The HTTP adapter (server.nim) is the only place that
+## touches std/httpserver.
+
+import std/[strutils, uri]
+import std/http/httpmsg
+import std/ioring
+import std/threadpool
+import stratus/dep
+import ./types
+
+type
+  Request* = object
+    meth*: string
+    methodTag*: TagId
+    path*: string
+    query*: string
+    headers*: Headers
+    body*: string
+    peer*: string
+    tooLarge*: bool
+
+  Handler* = proc (x: Exchange) {.passive, closure.}
+    ## The only callable shape the kernel stores. Void, because delay() cannot
+    ## capture a return value (H3); the response goes into the exchange.
+
+  Exchange* = ref object
+    req*: Request
+    params*: seq[(string, string)]
+    scope*: Resolver
+    deadline*: Deadline
+    lane*: int
+    resume*: Continuation
+    pending*: Response
+    answered*: bool
+    renderer*: FaultRenderer
+    tags*: HttpTags
+
+  # Extractors are values that carry their own name. M3 turns them into the
+  # multi-parameter sugar; M1 uses the direct get() form.
+  Path*[T] = object
+    name*: string
+  Query*[T] = object
+    name*: string
+  Body* = object
+    limit*: int
+
+proc newExchange*(req: Request; scope: Resolver; tags: HttpTags;
+                  deadline: Deadline = never; lane = -1): Exchange =
+  result = Exchange(
+    req: req,
+    params: @[],
+    scope: scope,
+    deadline: deadline,
+    lane: lane,
+    pending: empty(),
+    answered: false,
+    renderer: problemJson(),
+    tags: tags)
+
+# ------------------------------------------------------------- answering --
+
+proc respond*(x: Exchange; r: sink Response) =
+  ## First answer wins. The kernel never sends two responses; a handler that
+  ## tries is ignored rather than allowed to corrupt the stream.
+  if x.answered: return
+  x.pending = r
+  x.answered = true
+
+proc respond*[T: IntoResponse](x: Exchange; v: T) =
+  x.respond(v.intoResponse())
+
+proc fail*(x: Exchange; f: Fault) =
+  if x.answered: return
+  x.respond(x.renderer(f))
+
+proc isAnswered*(x: Exchange): bool =
+  result = x.answered
+
+# ----------------------------------------------------------- request data --
+
+proc header*(x: Exchange; name: string): string =
+  result = x.req.headers.get(name)
+
+proc pathParam*(x: Exchange; name: string): string =
+  var i = 0
+  while i < x.params.len:
+    if x.params[i][0] == name:
+      return x.params[i][1]
+    inc i
+  result = ""
+
+proc pathInt*(x: Exchange; name: string): int =
+  let s = x.pathParam(name)
+  try:
+    result = parseInt(s)
+  except:
+    result = -1
+
+proc queryParam*(x: Exchange; name: string): string =
+  let parts = x.req.query.split('&')
+  var i = 0
+  while i < parts.len:
+    let kv = parts[i].split('=', maxsplit = 1)
+    if kv.len == 2 and kv[0] == name:
+      try:
+        return decodeUrl(kv[1])
+      except:
+        return kv[1]
+    inc i
+  result = ""
+
+proc bodyText*(x: Exchange): string =
+  result = x.req.body
+
+# ------------------------------------------------------------- extractors --
+
+proc get*(x: Exchange; p: Path[int]): int =
+  result = x.pathInt(p.name)
+
+proc get*(x: Exchange; p: Path[string]): string =
+  result = x.pathParam(p.name)
+
+proc get*(x: Exchange; p: Query[int]): int =
+  let s = x.queryParam(p.name)
+  try:
+    result = parseInt(s)
+  except:
+    result = -1
+
+proc get*(x: Exchange; p: Query[string]): string =
+  result = x.queryParam(p.name)
+
+proc get*(x: Exchange; p: Body): string =
+  result = x.bodyText()
+
+# --------------------------------------------------------------- the seam --
+
+proc runStep(h: Handler; x: Exchange) {.passive.} =
+  ## A named, void, non-raising wrapper. delay() only accepts that shape.
+  h(x)
+
+proc call*(h: Handler; x: Exchange) {.passive.} =
+  ## Hand the handler to the pool and park this lane until it finishes.
+  ## The child must resume on the same lane: delay() is thread-affine.
+  x.resume = delay()
+  submit(delay(runStep(h, x)), x.lane)
+  suspend()

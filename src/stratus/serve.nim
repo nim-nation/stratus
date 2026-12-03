@@ -1,0 +1,141 @@
+## stratus/serve — the runtime.
+##
+## initIoRing + initPool + accept loop + one task per connection. The only
+## module that touches std/httpserver's mutable connection; everything below
+## is values.
+
+import std/[result, strutils]
+import std/httpserver
+import std/http/httpmsg
+import std/ioring
+import std/threadpool
+import stratus/dep
+import stratus/http
+
+type
+  Config* = object
+    port*: uint16
+    bodyLimit*: int
+    headMs*: int
+    requestMs*: int
+    idleMs*: int
+    maxRequests*: int
+    serverName*: string
+    checkTargets*: bool
+    compression*: bool
+    poolSize*: int
+
+proc defaultConfig*(port: uint16): Config =
+  Config(port: port,
+         bodyLimit: 1024 * 1024,
+         headMs: DefaultHeadMs,
+         requestMs: DefaultRequestMs,
+         idleMs: DefaultIdleMs,
+         maxRequests: DefaultMaxRequests,
+         serverName: "",
+         checkTargets: true,
+         compression: false,
+         poolSize: 0)
+
+# --------------------------------------------------------------- request --
+
+proc requestOf(c: var HttpConnection; tags: HttpTags; bodyLimit: int): Request {.passive, raises.} =
+  result = Request(headers: newSeq[Header](), peer: "")
+  result.meth = tags.name(c.meth)
+  result.methodTag = c.meth
+  result.path = c.path
+  result.query = c.query
+  result.headers = newSeq[Header]()
+  result.peer = ""
+
+  for t in c.request.headers:
+    if t == tag(tXhdr):
+      continue
+    result.headers.add(tags.name(t), c.request.getStr(t))
+  for (name, value) in c.request.otherHeaders:
+    result.headers.add(name, value)
+
+  try:
+    result.body = c.readBody(bodyLimit)
+  except:
+    result.tooLarge = true
+    result.body = ""
+
+# --------------------------------------------------------------- response --
+
+proc addHeaders(m: var HttpMsg; h: Headers) =
+  var i = 0
+  while i < h.len:
+    m.addOtherHeader(h[i].name, h[i].value)
+    inc i
+
+proc emit*(x: Exchange; c: var HttpConnection) {.passive, raises.} =
+  ## Serialize exactly one response. next() already decided framing rules
+  ## for HEAD, 204 and 304; this only adds the headers and the body.
+  var m = initHttpMsg(x.tags)
+  c.prepare(m, x.pending.status)
+  addHeaders(m, x.pending.headers)
+
+  case x.pending.body
+  of bkEmpty:
+    c.respond(m, "")
+  of bkBytes:
+    c.respond(m, x.pending.data)
+  of bkStream:
+    c.beginStream(m)
+    var buf: array[4096, char] = default(array[4096, char])
+    while true:
+      let n = read(x.pending.src, buf)
+      if n <= 0:
+        break
+      c.write(toOpenArray(buf, 0, n - 1))
+    c.finish()
+  of bkUpgrade:
+    ## The handler owns the streams after this; M3 hands them over.
+    c.respond(m, "")
+
+# -------------------------------------------------------------- serving --
+
+proc serveConn*(sealed: Sealed; c: sink HttpConnection; cfg: Config) {.passive.} =
+  ## One task per connection. Non-raising on purpose: delay() rejects a
+  ## raises callee, because there is nobody to receive the error.
+  var conn = c
+  try:
+    while conn.next():
+      let req = requestOf(conn, sealed.tags, cfg.bodyLimit)
+      let x = newExchange(req, sealed.graph.resolver().child(), sealed.tags,
+                          afterMs(cfg.requestMs), -1)
+      if req.tooLarge:
+        x.fail(tooLarge(cfg.bodyLimit))
+        emit(x, conn)
+        conn.close()
+        return
+      sealed.dispatch(x)
+      emit(x, conn)
+  except:
+    discard
+
+proc run*(sealed: Sealed; cfg: Config) {.passive, raises.} =
+  initIoRing()
+  initPool(cfg.poolSize)
+
+  var s = listenHttp(cfg.port, sealed.tags)
+  s.headMs = cfg.headMs
+  s.requestMs = cfg.requestMs
+  s.idleMs = cfg.idleMs
+  s.maxRequests = cfg.maxRequests
+  s.serverName = cfg.serverName
+  s.checkTargets = cfg.checkTargets
+  s.compression = cfg.compression
+
+  while true:
+    let c = s.accept()
+    if c.isClosed:
+      break
+    submit(delay(serveConn(sealed, c, cfg)), -1)
+
+  s.close()
+
+proc run*(app: App; cfg: Config) {.passive, raises.} =
+  let s = app.seal().need()
+  run(s, cfg)
