@@ -4,7 +4,7 @@
 ## module that touches std/httpserver's mutable connection; everything below
 ## is values.
 
-import std/[result, strutils]
+import std/[result, strutils, cpuinfo]
 import std/httpserver
 import std/http/httpmsg
 import std/ioring
@@ -35,7 +35,10 @@ proc defaultConfig*(port: uint16): Config =
          serverName: "",
          checkTargets: true,
          compression: false,
-         poolSize: 0)
+         # The pool default is deliberately small: on this workload 13 workers
+         # (cores-1) burn more CPU and have worse p99 than 4. See
+         # benchmarks/README.md and docs/enhancements/scheduling.md.
+         poolSize: max(2, min(4, cpuinfo.countProcessors() div 2)))
 
 # --------------------------------------------------------------- request --
 
@@ -131,7 +134,14 @@ proc serveConn*(sealed: Sealed; c: sink HttpConnection; cfg: Config) {.passive.}
 
 proc run*(sealed: Sealed; cfg: Config) {.passive, raises.} =
   initIoRing()
-  initPool(cfg.poolSize)
+  # std/ioring starts the pool at import time (cores-1 workers) and initPool
+  # is idempotent, so cfg.poolSize would otherwise be ignored. At startup,
+  # before any connection is accepted, restart it with the requested size.
+  if cfg.poolSize > 0 and cfg.poolSize != workerCount:
+    shutdownPool()
+    initPool(cfg.poolSize)
+  else:
+    initPool(cfg.poolSize)
 
   var s = listenHttp(cfg.port, sealed.tags)
   s.headMs = cfg.headMs

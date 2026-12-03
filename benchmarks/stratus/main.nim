@@ -2,7 +2,7 @@
 ##   nimony c benchmarks/stratus/main.nim
 ##   ./nimcache/c/<hash>/main
 
-import std/[syncio, strutils]
+import std/[syncio, strutils, envvars]
 import stratus
 
 let big = repeat('x', 1024 * 1024)
@@ -41,6 +41,12 @@ proc main() {.passive, raises.} =
     .mount("/", routes().use(mw1).use(mw2).use(mw3).get("/mw", mwH)))
   var cfg = defaultConfig(3001'u16)
   cfg.maxRequests = 10_000_000   # oha -z reuses one connection for the whole run
+  let poolEnv = getEnv("STRATUS_POOL")
+  if poolEnv.len > 0:
+    try:
+      cfg.poolSize = parseInt(poolEnv)
+    except:
+      discard
   run(app, cfg)
 
 try:

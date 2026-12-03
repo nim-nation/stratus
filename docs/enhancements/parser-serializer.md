@@ -4,17 +4,34 @@
 
 | Stack | text req/s | p99 | CPU | RSS |
 |---|---:|---:|---:|---:|
-| stratus | 85,090 | 1.404 ms | 334.9% | 27.7 MB |
-| go | 101,644 | 2.474 ms | 354.7% | 25.0 MB |
-| axum | 93,002 | 1.292 ms | 215.9% | 7.0 MB |
+| stratus (pool=4) | 86,858 | 1.282 ms | 311.5% | 14.3 MB |
+| go | 101,586 | 2.533 ms | 331.3% | 24.6 MB |
+| axum | 92,731 | 1.286 ms | 215.7% | 6.8 MB |
 
 Axum logra más throughput con **menos** CPU y RAM: el objetivo de eficiencia
 no es solo el parser, también el costo por request.
 
+## Perfil (sample, `/text`, pool=4)
+
+```
+kevent              3705   (espera de IO, no CPU útil)
+__semwait_signal    2214   (workers idle)
+__sendto            1109   ← el CPU real
+read                 248
+parseHeaderLine       20
+makeUnique            18
+rawAlloc              16
+rawDealloc            13
+```
+
+El parser y las allocs del framework son ruido. El costo está en `sendto`, y
+stratus hace **dos writes por respuesta** (`sendHead` + `sendBody`). Bun/Go
+coalescen head+body en uno. Ese es el gap per-core que queda.
+
 El gap es ~13% en throughput. Las optimizaciones de router/headers dieron
 +0.3–1.7% y p99 −2 a −11%: el resto está en el camino HTTP, no en el router.
 
-## Dónde se va el tiempo (hipótesis a confirmar con perfil)
+## Dónde se va el tiempo (confirmado por perfil)
 
 1. `emit`: `HttpMsg` + `prepare` + `addOtherHeader` + `sendHead`/`sendBody`.
 2. `sendHead` y `sendBody` pueden ser **dos syscalls** por respuesta.
