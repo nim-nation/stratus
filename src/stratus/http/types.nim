@@ -30,16 +30,19 @@ proc get*(h: Headers; name: string): string =
 proc has*(h: Headers; name: string): bool =
   result = h.get(name).len > 0
 
-proc setHeader*(r: var Response; name, value: string) =
-  ## Replace the first header with this name, or append it. Used where a
-  ## constructor already set a sensible default (Content-Type).
+proc setHeader*(h: var Headers; name, value: string) =
+  ## Replace the first header with this name, or append it.
   var i = 0
-  while i < r.headers.len:
-    if cmpIgnoreCase(r.headers[i].name, name) == 0:
-      r.headers[i].value = value
+  while i < h.len:
+    if cmpIgnoreCase(h[i].name, name) == 0:
+      h[i].value = value
       return
     inc i
-  r.headers.add(name, value)
+  h.add(name, value)
+
+proc setHeader*(r: var Response; name, value: string) =
+  ## Same, for the response's header block.
+  r.headers.setHeader(name, value)
 
 # -------------------------------------------------------------- response --
 
@@ -191,11 +194,11 @@ proc escapeJson(s: string): string =
   while i < s.len:
     let c = s[i]
     case c
-    of '"': result.add "\""
-    of '\\': result.add "\\"
-    of '\n': result.add "\n"
-    of '\r': result.add "\r"
-    of '\t': result.add "\t"
+    of '"': result.add "\\\""
+    of '\\': result.add "\\\\"
+    of '\n': result.add "\\n"
+    of '\r': result.add "\\r"
+    of '\t': result.add "\\t"
     else: result.add c
     inc i
 

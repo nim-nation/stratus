@@ -141,6 +141,7 @@ proc get*(x: Exchange; p: Body): string =
 proc runStep(h: Handler; x: Exchange) {.passive.} =
   ## A named, void, non-raising wrapper. delay() only accepts that shape.
   h(x)
+  submit(x.resume)
 
 proc call*(h: Handler; x: Exchange) {.passive.} =
   ## Hand the handler to the pool and park this lane until it finishes.

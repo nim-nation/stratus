@@ -1,2 +1,9 @@
 nimcache/
 *.o
+
+# benchmarks
+benchmarks/express/node_modules/
+benchmarks/elysia/node_modules/
+benchmarks/axum/target/
+benchmarks/fastapi/.venv/
+benchmarks/go/server

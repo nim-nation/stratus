@@ -15,7 +15,9 @@ módulos con una frontera interna, no paquetes separados.
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | Bloqueado por H1/H2 (ver abajo): 0.6.4 no permite componer closures passive genéricas |
 
-Tests: 65 checks unitarios + integración real con `curl`. CI: dos checks de frontera de capas.
+Tests: **183 checks unitarios** en 16 archivos + integración real con `curl`.
+Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
+express, elysia y fastapi).
 
 ## Layout
 
@@ -158,9 +160,14 @@ El código las rodea; no las esconde.
 
 ```sh
 cd stratus
-./ci/check.sh              # leaf-requires + nif-closure + unit tests
+./ci/check.sh              # nif-closure + todos los unit tests
 ./tests/integration.sh     # compila el ejemplo, levanta el server, curl
 ```
+
+Los tests están granularizados por área: `test_dep_*` (provide, lifetimes,
+errors, seal), `test_headers`, `test_response`, `test_fault`,
+`test_into_response`, `test_exchange_*`, `test_router_*`, `test_seam` y
+`test_acceptance_router`. El harness es `tests/harness.nim`.
 
 - `check_nif_closure.sh`: compila un probe que solo importa `stratus/dep` y
   lee el `--depfile` del compilador; falla si la clausura toca `http`/`serve`.

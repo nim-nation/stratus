@@ -58,10 +58,10 @@ proc splitPath(p: string): seq[string] =
     inc i
 
 proc joinPath(a, b: string): string =
-  if a.len == 0:
+  if b.len == 0 or b == "/":
+    result = if a.len == 0: "/" else: a
+  elif a.len == 0:
     result = b
-  elif b.len == 0:
-    result = a
   else:
     result = a
     if result[result.len - 1] != '/':
@@ -223,12 +223,22 @@ proc findRoute(s: Sealed; x: Exchange; params: var seq[(string, string)]): int =
     inc i
   result = -1
 
+proc trimSlash(p: string): string =
+  result = ""
+  var n = p.len
+  while n > 1 and p[n - 1] == '/':
+    dec n
+  var i = 0
+  while i < n:
+    result.add p[i]
+    inc i
+
 proc rendererFor(s: Sealed; path: string): FaultRenderer =
   result = s.defaultRenderer
   var best = -1
   var i = 0
   while i < s.prefixes.len:
-    let p = s.prefixes[i][0]
+    let p = trimSlash(s.prefixes[i][0])
     var match = path == p
     if not match and path.len > p.len and path.startsWith(p):
       match = path[p.len] == '/'
