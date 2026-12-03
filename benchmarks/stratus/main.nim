@@ -16,14 +16,31 @@ proc jsonH(x: Exchange) {.passive.} =
 proc bigH(x: Exchange) {.passive.} =
   x.respond(text(big))
 
+proc userH(x: Exchange) {.passive.} =
+  let id = x.get(Path[int](name: "id"))
+  x.respond(json("{\"id\":" & $id & "}"))
+
+proc echoH(x: Exchange) {.passive.} =
+  x.respond(json("{\"bytes\":" & $x.bodyText().len & "}"))
+
+proc mwH(x: Exchange) {.passive.} =
+  x.respond(text("ok"))
+
+proc mw1(x: Exchange) {.passive.} = discard x.header("x-bench")
+proc mw2(x: Exchange) {.passive.} = discard x.header("x-bench")
+proc mw3(x: Exchange) {.passive.} = discard x.header("x-bench")
+
 proc main() {.passive, raises.} =
   let g = newGraph()
   let app = stratus(g).mount("/", routes()
     .get("/text", textH)
     .get("/json", jsonH)
-    .get("/big", bigH))
+    .get("/big", bigH)
+    .get("/users/:id", userH)
+    .post("/echo", echoH)
+    .mount("/", routes().use(mw1).use(mw2).use(mw3).get("/mw", mwH)))
   var cfg = defaultConfig(3001'u16)
-  cfg.maxRequests = 10_000_000   # ab -t reuses one connection past the default 1000
+  cfg.maxRequests = 10_000_000   # oha -z reuses one connection for the whole run
   run(app, cfg)
 
 try:

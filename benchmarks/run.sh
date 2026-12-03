@@ -1,21 +1,26 @@
 #!/bin/sh
-# Simple A/B harness: start one app, wait for the port, run ab, stop it.
+# Multi-threaded load: oha, 3 runs per endpoint, median reported.
 #
 #   ./benchmarks/run.sh
-#   ONLY="stratus express" ENDPOINTS="text json" ./benchmarks/run.sh
+#   ONLY="stratus axum" ENDPOINTS="text json" DURATION=3 RUNS=3 ./benchmarks/run.sh
 #
-# Results go to benchmarks/results.tsv (app, endpoint, req/s, mean ms).
+# results.tsv      app, endpoint, median req/s, median mean-ms, median p99-ms
+# results-runs.tsv app, endpoint, run, req/s, mean-ms, p99-ms
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 bench="$root/benchmarks"
 nimony=${NIMONY:-nimony}
-duration=${DURATION:-5}
+duration=${DURATION:-3}
 concurrency=${CONCURRENCY:-50}
+runs=${RUNS:-3}
 only=${ONLY:-stratus express elysia go axum fastapi}
-endpoints=${ENDPOINTS:-text json big}
+endpoints=${ENDPOINTS:-text json big users echo mw}
 out="$bench/results.tsv"
+runsout="$bench/results-runs.tsv"
+body='{"n":1,"pad":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}'
 : > "$out"
+: > "$runsout"
 
 wait_for() {
   port=$1
@@ -30,15 +35,42 @@ wait_for() {
   return 1
 }
 
+run_once() {
+  app=$1
+  port=$2
+  ep=$3
+  if [ "$ep" = "echo" ]; then
+    oha -z "${duration}s" -c "$concurrency" --no-tui --output-format json \
+      -m POST -T text/plain -d "$body" "http://127.0.0.1:$port/$ep" 2>/dev/null || true
+  else
+    oha -z "${duration}s" -c "$concurrency" --no-tui --output-format json \
+      "http://127.0.0.1:$port/$ep" 2>/dev/null || true
+  fi
+}
+
 measure() {
   app=$1
   port=$2
   for ep in $endpoints; do
-    ab -k -q -c 10 -n 200 "http://127.0.0.1:$port/$ep" >/dev/null 2>&1 || true
-    res=$(ab -k -q -c "$concurrency" -t "$duration" "http://127.0.0.1:$port/$ep" 2>/dev/null || true)
-    rps=$(printf '%s' "$res" | awk '/Requests per second:/ {print $4; exit}')
-    lat=$(printf '%s' "$res" | awk '/Time per request:/ {print $4; exit}')
-    printf '%s\t%s\t%s\t%s\n' "$app" "$ep" "${rps:-NA}" "${lat:-NA}" | tee -a "$out"
+    i=1
+    rpss=""
+    lats=""
+    p99s=""
+    while [ $i -le $runs ]; do
+      json=$(run_once "$app" "$port" "$ep")
+      r=$(printf '%s' "$json" | jq -r '.metrics.requests_per_sec // empty' 2>/dev/null || true)
+      l=$(printf '%s' "$json" | jq -r '.metrics.latency_ms.mean // empty' 2>/dev/null || true)
+      p=$(printf '%s' "$json" | jq -r '.metrics.latency_ms.p99 // empty' 2>/dev/null || true)
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$app" "$ep" "$i" "${r:-NA}" "${l:-NA}" "${p:-NA}" >> "$runsout"
+      rpss="$rpss ${r:-0}"
+      lats="$lats ${l:-0}"
+      p99s="$p99s ${p:-0}"
+      i=$((i + 1))
+    done
+    rmed=$(printf '%s\n' $rpss | sort -n | sed -n '2p')
+    lmed=$(printf '%s\n' $lats | sort -n | sed -n '2p')
+    pmed=$(printf '%s\n' $p99s | sort -n | sed -n '2p')
+    printf '%s\t%s\t%s\t%s\t%s\n' "$app" "$ep" "$rmed" "$lmed" "$pmed" | tee -a "$out"
   done
 }
 
@@ -46,6 +78,10 @@ run_one() {
   app=$1
   port=$2
   shift 2
+  if curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$port/text"; then
+    echo "$app: port $port already in use" >&2
+    return 1
+  fi
   echo "--- $app (port $port) ---"
   ( "$@" ) &
   pid=$!
@@ -102,4 +138,4 @@ case " $only " in
 esac
 
 echo
-echo "wrote $out"
+echo "wrote $out and $runsout"

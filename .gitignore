@@ -1,5 +1,6 @@
 nimcache/
 *.o
+.DS_Store
 
 # benchmarks
 benchmarks/express/node_modules/
