@@ -41,19 +41,31 @@ proc defaultConfig*(port: uint16): Config =
 
 proc requestOf(c: var HttpConnection; tags: HttpTags; bodyLimit: int): Request {.passive, raises.} =
   result = Request(headers: newSeq[Header](), peer: "")
-  result.meth = tags.name(c.meth)
   result.methodTag = c.meth
+  result.meth = ""          # materialised lazily by methodName()
   result.path = c.path
   result.query = c.query
-  result.headers = newSeq[Header]()
   result.peer = ""
 
+  # Count first, then fill: one allocation instead of geometric seq growth.
+  var n = 0
+  for t in c.request.headers:
+    if t != tag(tXhdr):
+      inc n
+  for (name, value) in c.request.otherHeaders:
+    inc n
+  result.headers = newSeq[Header](n)
+  var i = 0
   for t in c.request.headers:
     if t == tag(tXhdr):
       continue
-    result.headers.add(tags.name(t), c.request.getStr(t))
+    result.headers[i].name = tags.name(t)
+    result.headers[i].value = c.request.getStr(t)
+    inc i
   for (name, value) in c.request.otherHeaders:
-    result.headers.add(name, value)
+    result.headers[i].name = name
+    result.headers[i].value = value
+    inc i
 
   try:
     result.body = c.readBody(bodyLimit)
@@ -69,10 +81,11 @@ proc addHeaders(m: var HttpMsg; h: Headers) =
     m.addOtherHeader(h[i].name, h[i].value)
     inc i
 
-proc emit*(x: Exchange; c: var HttpConnection) {.passive, raises.} =
+proc emit*(x: Exchange; c: var HttpConnection; m: var HttpMsg) {.passive, raises.} =
   ## Serialize exactly one response. next() already decided framing rules
   ## for HEAD, 204 and 304; this only adds the headers and the body.
-  var m = initHttpMsg(x.tags)
+  ## The message is reused per connection: one buffer instead of one per response.
+  m.reset()
   c.prepare(m, x.pending.status)
   addHeaders(m, x.pending.headers)
 
@@ -100,6 +113,7 @@ proc serveConn*(sealed: Sealed; c: sink HttpConnection; cfg: Config) {.passive.}
   ## One task per connection. Non-raising on purpose: delay() rejects a
   ## raises callee, because there is nobody to receive the error.
   var conn = c
+  var res = initHttpMsg(sealed.tags)
   try:
     while conn.next():
       let req = requestOf(conn, sealed.tags, cfg.bodyLimit)
@@ -107,11 +121,11 @@ proc serveConn*(sealed: Sealed; c: sink HttpConnection; cfg: Config) {.passive.}
                           afterMs(cfg.requestMs), -1)
       if req.tooLarge:
         x.fail(tooLarge(cfg.bodyLimit))
-        emit(x, conn)
+        emit(x, conn, res)
         conn.close()
         return
       sealed.dispatch(x)
-      emit(x, conn)
+      emit(x, conn, res)
   except:
     discard
 
@@ -132,6 +146,8 @@ proc run*(sealed: Sealed; cfg: Config) {.passive, raises.} =
     let c = s.accept()
     if c.isClosed:
       break
+    # -1 lets the pool pick the lane; work stealing balances better than
+    # spreading connections ourselves (measured: round-robin was 4-19% slower).
     submit(delay(serveConn(sealed, c, cfg)), -1)
 
   s.close()

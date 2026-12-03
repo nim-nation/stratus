@@ -81,6 +81,16 @@ proc isAnswered*(x: Exchange): bool =
 
 # ----------------------------------------------------------- request data --
 
+proc methodName*(x: Exchange): string =
+  ## Materialised only when needed (404 body, logs). Real requests carry the
+  ## TagId; tests carry the string.
+  if x.req.meth.len > 0:
+    result = x.req.meth
+  elif x.req.methodTag.uint32 != 0'u32:
+    result = x.tags.name(x.req.methodTag)
+  else:
+    result = ""
+
 proc header*(x: Exchange; name: string): string =
   result = x.req.headers.get(name)
 

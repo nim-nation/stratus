@@ -11,7 +11,7 @@ import ./types
 import ./exchange
 
 type
-  Route* = object
+  Route* = ref object
     meth*: string
     methodTag*: TagId
     pattern*: string
@@ -155,12 +155,15 @@ proc flatten(r: Router; prefix: string; inherited: seq[Handler];
 
   i = 0
   while i < r.entries.len:
-    var rt = r.entries[i]
-    rt.pattern = joinPath(prefix, rt.pattern)
-    rt.segments = splitPath(rt.pattern)
-    rt.middleware = mw
-    rt.renderer = rend
-    acc.add rt
+    let pat = joinPath(prefix, r.entries[i].pattern)
+    acc.add Route(
+      meth: r.entries[i].meth,
+      methodTag: r.entries[i].methodTag,
+      pattern: pat,
+      segments: splitPath(pat),
+      handler: r.entries[i].handler,
+      middleware: mw,
+      renderer: rend)
     inc i
 
   i = 0
@@ -199,26 +202,52 @@ proc sameMethod(a, b: TagId; methA, methB: string): bool =
   else:
     result = a == b
 
-proc matchSegments(route: seq[string]; path: seq[string];
-                   params: var seq[(string, string)]): bool =
-  if route.len != path.len: return false
+proc segmentEq(path: string; a, b: int; seg: string): bool =
+  if b - a != seg.len: return false
   var i = 0
-  while i < route.len:
-    let rs = route[i]
-    if isParam(rs):
-      params.add (paramName(rs), path[i])
-    elif rs != path[i]:
+  while i < seg.len:
+    if path[a + i] != seg[i]:
       return false
     inc i
   result = true
 
+proc slice(s: string; a, b: int): string =
+  result = ""
+  var i = a
+  while i < b:
+    result.add s[i]
+    inc i
+
+proc matchPath(route: seq[string]; path: string;
+               params: var seq[(string, string)]): bool =
+  ## Match without building a seq of segments for the request. Static
+  ## segments compare in place; only a :param allocates its value.
+  var pos = 0
+  var ri = 0
+  while ri < route.len:
+    while pos < path.len and path[pos] == '/':
+      inc pos
+    let start = pos
+    while pos < path.len and path[pos] != '/':
+      inc pos
+    if start == pos:
+      return false
+    let rs = route[ri]
+    if isParam(rs):
+      params.add (paramName(rs), slice(path, start, pos))
+    elif not segmentEq(path, start, pos, rs):
+      return false
+    inc ri
+  while pos < path.len and path[pos] == '/':
+    inc pos
+  result = pos == path.len
+
 proc findRoute(s: Sealed; x: Exchange; params: var seq[(string, string)]): int =
-  let path = splitPath(x.req.path)
   var i = 0
   while i < s.routes.len:
     let rt = s.routes[i]
     if sameMethod(rt.methodTag, x.req.methodTag, rt.meth, x.req.meth):
-      if matchSegments(rt.segments, path, params):
+      if matchPath(rt.segments, x.req.path, params):
         return i
     inc i
   result = -1
@@ -252,7 +281,7 @@ proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
   let idx = s.findRoute(x, params)
   if idx < 0:
     x.renderer = s.rendererFor(x.req.path)
-    x.fail(notFound(x.req.meth & " " & x.req.path))
+    x.fail(notFound(x.methodName() & " " & x.req.path))
     return
 
   let rt = s.routes[idx]
@@ -269,4 +298,4 @@ proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
     rt.handler(x)
 
   if not x.isAnswered:
-    x.fail(notFound(x.req.meth & " " & x.req.path))
+    x.fail(notFound(x.methodName() & " " & x.req.path))

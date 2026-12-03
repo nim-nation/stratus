@@ -1,8 +1,8 @@
 # Benchmarks
 
-Comparación de **stratus** contra stacks populares con un cliente
-multi-thread (`oha`), 3 corridas por endpoint y mediana. Es una base para
-iterar, no un veredicto: un proceso por stack, sin tuning.
+Comparación de **stratus** contra stacks populares con `oha` (multi-thread),
+3 corridas por endpoint y mediana. Incluye **CPU y RSS** del servidor: no
+alcanza con mirar req/s si un stack usa 4x los recursos.
 
 ## Endpoints
 
@@ -15,15 +15,16 @@ iterar, no un veredicto: un proceso por stack, sin tuning.
 | `POST /echo` | lectura de body `text/plain` (~80 bytes) + JSON (`{"bytes":N}`) |
 | `GET /mw` | cadena de 3 middlewares pre-handler + `ok` |
 
-`/echo` mide **ingesta de body**, no parsing de JSON: ningún stack parsea.
-El parsing queda para la próxima iteración.
+`/echo` mide **ingesta de body**, no parsing de JSON. El parsing queda para
+la próxima iteración.
 
 ## Metodología
 
 - `oha -z 3s -c 50 --no-tui --output-format json`, **3 corridas**, mediana.
+- CPU/RSS: `ps -o %cpu=,rss=` muestreado cada 250 ms durante cada corrida.
+  CPU es semántica de `ps`: **100% = un core**. RSS es el pico en MB.
 - Sin warmup separado: la primera corrida forma parte de la mediana.
 - Un proceso por stack, sin tuning, corridas secuenciales.
-- Se reporta **requests/segundo** y **latencia media**; p99 está en el raw.
 - Hardware: **Apple M4 Max, 14 cores, macOS 27.0.1**.
 - Versiones: Nimony 0.6.4 · Node 26.13.1 · Bun 1.4.4 · Go 1.27.4 ·
   Rust 1.100.1 (axum 0.8.9, tokio 1.54.1) · Python 3.9.6
@@ -35,66 +36,120 @@ El parsing queda para la próxima iteración.
 
 | Stack | `/text` | `/json` | `/big` | `/users/:id` | `POST /echo` | `/mw` |
 |---|---:|---:|---:|---:|---:|---:|
-| **stratus** (Nimony) | 86,992 | 86,403 | **11,387** | 86,694 | 86,049 | 87,614 |
-| go (net/http) | **100,293** | **101,293** | 7,919 | **103,786** | **102,986** | **98,568** |
-| axum (Rust) | 94,491 | 95,463 | 8,830 | 94,086 | 95,267 | 96,282 |
-| elysia (Bun 1.4) | 85,580 | 83,930 | 5,870 | 82,980 | 76,502 | 82,767 |
-| express (Node 26) | 52,565 | 52,327 | 1,909 | 56,509 | 44,661 | 51,579 |
-| fastapi (Python 3.9) | 5,518 | 5,556 | 3,672 | 7,980 | 6,567 | 4,083 |
+| **stratus** | 85,090 | 86,787 | **11,388** | 86,363 | 88,067 | 85,963 |
+| go (net/http) | **101,644** | **102,662** | 8,004 | **100,617** | **100,134** | **99,742** |
+| axum (Rust) | 93,002 | 93,084 | 8,908 | 92,289 | 93,771 | 94,053 |
+| elysia (Bun 1.4) | 85,845 | 85,412 | 5,947 | 84,368 | 76,965 | 83,541 |
+| express (Node 26) | 53,594 | 52,555 | 1,892 | 56,384 | 44,183 | 51,525 |
+| fastapi (Python 3.9) | 5,502 | 5,522 | 3,639 | 8,038 | 6,653 | 4,164 |
 
-### Latencia media (ms, mediana de 3)
+### p99 (ms, mediana de 3)
 
 | Stack | `/text` | `/json` | `/big` | `/users/:id` | `POST /echo` | `/mw` |
 |---|---:|---:|---:|---:|---:|---:|
-| **stratus** | 0.574 | 0.577 | 4.390 | 0.576 | 0.580 | 0.570 |
-| go | **0.497** | **0.492** | 6.315 | **0.480** | **0.484** | **0.506** |
-| axum | 0.528 | 0.523 | 5.663 | 0.530 | 0.523 | 0.518 |
-| elysia | 0.583 | 0.595 | 8.521 | 0.601 | 0.653 | 0.603 |
-| express | 0.950 | 0.954 | 26.289 | 0.884 | 1.118 | 0.968 |
-| fastapi | 9.072 | 9.008 | 13.635 | 6.268 | 7.616 | 12.270 |
+| **stratus** | 1.404 | 1.735 | 7.272 | 1.490 | 1.491 | 1.767 |
+| go | 2.474 | 2.642 | 8.394 | 2.419 | 2.294 | 2.274 |
+| axum | 1.292 | 1.278 | 6.788 | 1.254 | 1.285 | 1.265 |
+| elysia | **1.164** | **1.179** | 16.543 | **1.188** | 1.309 | **1.202** |
+| express | 1.833 | 1.851 | 52.556 | 1.739 | 2.191 | 1.874 |
+| fastapi | 14.323 | 14.209 | 20.460 | 6.590 | 7.968 | 17.463 |
+
+### Recursos (`/text` y `/big`)
+
+| Stack | CPU text | RSS text | CPU big | RSS big |
+|---|---:|---:|---:|---:|
+| **stratus** | 334.9% | 27.7 MB | 157.7% | 31.8 MB |
+| go | 354.7% | 25.0 MB | 410.5% | 113.5 MB |
+| axum | **215.9%** | **7.0 MB** | **250.2%** | **8.3 MB** |
+| elysia | **94.0%** | 49.0 MB | 128.9% | 53.7 MB |
+| express | 93.7% | 104.1 MB | 101.8% | 532.3 MB |
+| fastapi | 96.8% | 43.1 MB | 94.2% | 79.6 MB |
 
 Raw: [results.tsv](results.tsv) (medianas) y
-[results-runs.tsv](results-runs.tsv) (las 3 corridas).
+[results-runs.tsv](results-runs.tsv) (las 3 corridas, con CPU/RSS por corrida).
 
 ## Lectura
 
-- **text/json:** Go primero (~100k), axum ~95k, stratus ~87k, Elysia ~85k.
-  Stratus queda ~13% abajo de Go y ~8% abajo de axum; arriba de Express y
-  FastAPI por mucho.
-- **Middleware:** stratus hace 87.6k en `/mw` contra 87.0k en `/text`: la
-  cadena de 3 hooks entra en el ruido. Express 51.6k vs 52.6k, axum 96.3k vs
-  94.5k.
-- **Path param:** stratus 86.7k (prácticamente gratis); Go 103.8k.
-- **POST body:** stratus 86.0k; Express 44.7k (parsea el body); FastAPI 6.6k.
-- **1 MiB:** **stratus gana** (11,387) sobre axum (8,830), Go (7,919),
-  Elysia (5,870), FastAPI (3,672) y Express (1,909). El camino de respuesta
-  grande es el punto más fuerte.
-- **Elysia/Bun:** con `oha` da ~85k, no los ~20k de la corrida con `ab`. La
-  anomalía anterior era el cliente, no Bun. Corregido.
-- **FastAPI:** 5.5k text, 8.0k users, 4.1k con 3 `Depends` en `/mw`.
+- **Throughput:** Go primero (~100–102k), axum ~93–94k, stratus ~85–88k,
+  Elysia ~77–86k, Express ~44–56k, FastAPI ~4–8k.
+- **p99:** Elysia y axum ~1.2–1.3 ms; stratus ~1.4–1.8 ms; **Go ~2.3–2.6 ms**
+  (más throughput, peor cola); Express ~1.8–2.2 ms (big 52 ms); FastAPI
+  6–17 ms. Para lo que te importa (p99), stratus está cerca de axum y mejor
+  que Go.
+- **Recursos:** **axum es el ganador de eficiencia**: 93k con 216–250% CPU y
+  7–10 MB. Stratus usa 335–419% y 28–32 MB para 85–88k. **Elysia iguala el
+  throughput de stratus con 94% CPU (un core)** y 49 MB: por core es ~4x más
+  eficiente. Go usa ~350–410% y 25 MB (text) pero retiene 113 MB después de
+  `/big`; Express es single-thread (~94%) pero llega a 577 MB; FastAPI ~95%
+  y 43–88 MB.
+- **La pregunta de los recursos:** stratus no usa 10x; usa ~3.5–4 cores
+  contra 1 de Elysia, y menos RAM que Elysia/Express. Pero por core rinde
+  menos que Elysia, Go y axum. A c=50 Elysia puede estar cerca de su techo
+  single-thread; stratus podría escalar con más carga. Falta **c=200** para
+  saberlo.
+- **1 MiB:** stratus gana (11,388) sobre axum (8,908), Go (8,004), Elysia
+  (5,947), FastAPI (3,639) y Express (1,892). El body es un string
+  ref-counted: no se copia 1 MiB por request.
+- **Middleware:** stratus 85,963 en `/mw` vs 85,090 en `/text`: dentro del
+  ruido. Express 51,525 vs 53,594. La cadena pre-handler es barata.
+
+## Optimizaciones de esta iteración
+
+Se aplicaron y midieron (A/B de 5 runs, stratus solo, misma máquina):
+
+| Cambio | text | users | mw | big |
+|---|---:|---:|---:|---:|
+| req/s antes | 86,128 | 84,780 | 86,761 | 11,574 |
+| req/s después | 86,654 | 86,255 | 87,018 | 11,206 |
+| **Δ req/s** | **+0.6%** | **+1.7%** | **+0.3%** | **−3.2%** |
+| p99 antes (ms) | 1.667 | 1.890 | 1.707 | 7.259 |
+| p99 después (ms) | 1.563 | 1.678 | 1.669 | 7.288 |
+| **Δ p99** | **−6.2%** | **−11.2%** | **−2.2%** | +0.4% |
+| CPU antes | 387% | 427% | 388% | 165% |
+| CPU después | 371% | 390% | 393% | 160% |
+
+Qué se cambió:
+
+- `Route` es `ref object`: `findRoute`/`dispatch` copian un puntero, no los
+  `seq` de segmentos y middleware.
+- Match sin `splitPath` por request (comparación en sitio; solo un `:param`
+  asigna).
+- Headers preasignados en `requestOf` (una asignación en vez de crecimiento
+  geométrico).
+- Nombre del método lazy (`methodName()` solo en 404/logs).
+- `HttpMsg` reusado por conexión (un buffer, no uno por respuesta).
+
+También se probó **round-robin de lanes** (repartir conexiones por worker):
+usa más cores (513–669%) y rinde **menos** (users −4.5%, mw −9.3%, big
+−18.6%). Se revirtió; el work stealing ya balancea mejor. Ver
+[docs/enhancements/scheduling.md](../docs/enhancements/scheduling.md).
+
+La ganancia de las micro-optimizaciones es real pero chica: **+0.3–1.7%** de
+throughput y **p99 −2 a −11%** en el A/B enfocado. En la matriz completa la
+varianza es ±2–3%, así que no se puede atribuir cada décima. El p99 sí
+mejora de forma consistente en text/users/echo.
 
 ## Caveats
 
 - 3 corridas de 3 s, c=50, mediana. Sin warmup separado.
+- CPU es `ps` (100% = un core); un proceso multi-thread puede superar 100%.
+  RSS es pico, no promedio.
 - Un proceso por stack; sin tuning. FastAPI un worker de uvicorn, Node un
-  thread; Go, axum y stratus usan todos los cores por defecto.
-- stratus sube `maxRequests` a 10M para que el keep-alive no corte a las 1000.
-- La primera corrida completa midió FastAPI contra un proceso viejo
-  (`address already in use`). Se mató, se re-midió solo FastAPI y se mergearon
-  las filas. El runner ahora **falla si el puerto está ocupado** antes de
-  arrancar.
-- TLS no está incluido: stratus todavía no expone TLS; los demás necesitarían
-  certificados. Queda para la próxima (adaptador TLS o reverse proxy).
+  thread; Go, axum y stratus usan varios cores.
+- stratus sube `maxRequests` a 10M para el keep-alive.
+- Go retiene RSS después de `/big` (113 MB en los endpoints siguientes); es
+  su runtime, no un leak del benchmark.
+- TLS no está incluido: stratus todavía no expone TLS. Ver
+  [docs/enhancements/parser-serializer.md](../docs/enhancements/parser-serializer.md)
+  y la próxima iteración.
 
 ## Cómo correr
 
 ```sh
 cd stratus
 
-# cliente
 brew install oha
 
-# dependencias (una vez)
 (cd benchmarks/express && npm install)
 (cd benchmarks/elysia && bun install)
 (cd benchmarks/go && go build -o server .)
@@ -102,21 +157,23 @@ brew install oha
 python3 -m venv benchmarks/fastapi/.venv
 benchmarks/fastapi/.venv/bin/pip install -r benchmarks/fastapi/requirements.txt
 
-# todo
+# matriz completa (3 runs)
 DURATION=3 RUNS=3 CONCURRENCY=50 ./benchmarks/run.sh
 
-# un subconjunto
-ONLY="stratus axum" ENDPOINTS="text users mw" ./benchmarks/run.sh
+# stratus solo, 5 runs para p99
+ONLY=stratus ENDPOINTS="text users mw big" DURATION=3 RUNS=5 ./benchmarks/run.sh
 ```
 
 ## Próxima iteración
 
-- **TLS** (certificado self-signed) y HTTP/2 donde aplique.
-- **JSON parse real** en `POST /json`: parsear un campo y devolverlo.
-- **Middleware de post-proceso** (envolver la respuesta). Hoy el `Chain`
-  genérico está bloqueado por H1; una alternativa es un hook puro
-  `onResponse: proc (Response): Response` por ruta/subárbol.
-- **Perfilar stratus** en `/text` y `/big`: `dispatch` copia el `Route`
-  entero por request; `requestOf` copia todos los headers; `emit` crea un
-  `HttpMsg` por respuesta; `splitPath` asigna un `seq` por request.
-- 5 corridas y tablas de p50/p99; repetir en una máquina idle.
+1. **c=200 y escalado**: ver si stratus pasa de ~87k usando más cores, y si
+   Elysia satura. Medir CPU/RSS en ese régimen.
+2. **Parser/serializer** (el gap real con Go):
+   [docs/enhancements/parser-serializer.md](../docs/enhancements/parser-serializer.md).
+3. **Scheduling**: accept loop, `SO_REUSEPORT`, tamaño del pool:
+   [docs/enhancements/scheduling.md](../docs/enhancements/scheduling.md).
+4. **Headers lazy por TagId**:
+   [docs/enhancements/headers.md](../docs/enhancements/headers.md).
+5. **Router**: trie, `onResponse`, middleware por ruta:
+   [docs/enhancements/router.md](../docs/enhancements/router.md).
+6. TLS y JSON parse real.
