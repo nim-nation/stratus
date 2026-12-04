@@ -15,11 +15,11 @@ var g = newGraph()
 let tags = newHttpTags()
 let app = stratus(g)
   .mount("/api", routes()
-    .use(problemJson())
+    .render(problemJson())
     .mount("/v1", routes().get("/users", v1H))
     .get("/", apiH))
   .mount("/internal/", routes()
-    .use(faultText())
+    .render(faultText())
     .get("/health", healthH))
 
 proc sealOrDie(a: App): Sealed =

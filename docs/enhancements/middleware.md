@@ -46,7 +46,7 @@ la función que lo construyó. Un `proc` que haga side effects antes de
 devolver un `Middleware` puro compila; por eso la regla pública es escribir
 la fábrica como `func`, y el CI verifica que un `func` impuro o con llamada
 passive falle. En 0.6.5 no hay una forma de exigir "esta función es pura"
-en la firma de `use` sin perder la ergonomía de parámetros de configuración.
+en la firma de montaje sin perder la ergonomía de parámetros de configuración.
 La composición en sí (`chain`) nunca llama al mundo.
 
 ## Composición
@@ -75,19 +75,22 @@ func chain*(last: Handler; mws: seq[Middleware]): Handler =
 
 ```nim
 let app = stratus(g)
-  .use(withServerTag())              # around de toda la app
+  .around(withServerTag())              # around de toda la app
   .mount("/api", routes()
-    .use(auth)                       # pre-handler del subárbol
-    .onResponse(addRequestId())      # post-proceso del subárbol
+    .before(auth)                    # pre-handler del subárbol
+    .onResponse(addRequestId())     # post-proceso del subárbol
     .get("/users", listUsers)
     .get("/admin")
-      .use(auth)                     # middleware de una sola ruta
+      .before(auth)                  # middleware de una sola ruta
       .onResponse(addCacheHeaders())
       .handle(admin))
 ```
 
-También `routes().get("/x").use(mw).handle(h)` y
-`routes().route("GET", "/x").use(mw).handle(h)`.
+También `routes().get("/x").around(mw).handle(h)` y
+`routes().route("GET", "/x").around(mw).handle(h)`.
+
+Las keywords no se mezclan: `before(Handler)`, `around(Middleware)`,
+`onResponse(ResponseFilter)` y `render(FaultRenderer)`.
 
 Se eliminó el workaround de `mount("/", ...)` por ruta: `RouteDef` existe
 solo para construir esa ruta con su propia cadena.

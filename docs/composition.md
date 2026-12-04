@@ -52,8 +52,8 @@ q.findAll(User, db)
 - El handler conserva **un solo terminal**: `respond`/`respondJson`.
   El post-proceso muta `x.pending` o un `var Response`; nunca responde de
   nuevo.
-- Por ruta: `routes().get("/x").use(mw).handle(h)`.
-- Por subárbol: `routes().use(mw).onResponse(f)`.
+- Por ruta: `routes().get("/x").around(mw).handle(h)`.
+- Por subárbol: `routes().around(mw).onResponse(f)`.
 
 ```nim
 func withServerTag(): Middleware =

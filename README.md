@@ -102,7 +102,7 @@ proc main() {.passive, raises.} =
   let g = newGraph()
   let app = stratus(g)
     .mount("/api", routes()
-      .use(problemJson())
+      .render(problemJson())
       .get("/health", health))
   run(app, defaultConfig(8080'u16))
 
@@ -172,18 +172,22 @@ Formas de montaje:
 
 ```nim
 let app = stratus(g)
-  .use(withServerTag())                  # around para toda la app
+  .around(withServerTag())              # Middleware: envuelve toda la app
   .mount("/api", routes()
-    .use(auth)                           # pre-handler: puede cortar
-    .onResponse(addRequestId())          # post-proceso del subárbol
+    .before(auth)                       # Handler: corre antes, puede cortar
+    .onResponse(addRequestId())         # ResponseFilter: post-proceso
     .get("/users", listUsers)
     .get("/admin")
-      .use(auth)                         # middleware de una sola ruta
+      .before(auth)                     # por ruta
       .onResponse(addCacheHeaders())
       .handle(admin))
 
-# También: routes().get("/x").use(mw).handle(h)
+# También: routes().get("/x").around(mw).handle(h)
 ```
+
+Las cuatro keywords no se mezclan: `before` recibe `Handler`, `around`
+recibe `Middleware`, `onResponse` recibe `ResponseFilter` y `render`
+recibe `FaultRenderer`.
 
 `filter(h)` adapta un pre-handler; `onResponse(f)` recibe
 `var Response` (no se puede copiar: `bkStream` es move-only). El terminal
@@ -213,8 +217,8 @@ montando:
 
 ```nim
 let app = stratus(g)
-  .mount("/api", routes().use(problemJson()).get("/users", listUsers))
-  .mount("/internal", routes().use(faultText()).get("/health", health))
+  .mount("/api", routes().render(problemJson()).get("/users", listUsers))
+  .mount("/internal", routes().render(faultText()).get("/health", health))
 ```
 
 Mismo `Fault`, dos formatos, cero ramas por estilo en el kernel.

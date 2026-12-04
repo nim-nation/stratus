@@ -17,7 +17,7 @@ Medido (5 runs, stratus solo): text +0.6% / p99 −6.2%; users +1.7% / p99
 - **`onResponse` puro** por subárbol y por ruta: `proc (r: var Response)`.
   Se compone con CPS (H1 resuelto) y corre después del terminal, incluso del
   404 de una ruta matcheada.
-- **Middleware por ruta**: `routes().get("/x").use(mw).handle(h)`; sin
+- **Middleware por ruta**: `routes().get("/x").around(mw).handle(h)`; sin
   montar un sub-router en `/`.
 - **`FaultRenderer` configurable**: es un valor `ref object` con `render`;
   captura configuración sin H6.

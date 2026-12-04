@@ -107,12 +107,12 @@ proc tagOf(meth: string): TagId =
 proc routes*(): Router =
   Router(entries: @[], middleware: @[], mounts: @[], renderer: problemJson())
 
-proc use*(r: Router; h: Handler): Router =
+proc before*(r: Router; h: Handler): Router =
   ## A pre-handler: it runs before the rest and can answer to stop the chain.
   r.middleware.add filter(h)
   result = r
 
-proc use*(r: Router; m: Middleware): Router =
+proc around*(r: Router; m: Middleware): Router =
   ## An around middleware: it wraps everything mounted below this router.
   r.middleware.add m
   result = r
@@ -122,7 +122,7 @@ proc onResponse*(r: Router; f: ResponseFilter): Router =
   r.middleware.add onResponse(f)
   result = r
 
-proc use*(r: Router; f: FaultRenderer): Router =
+proc render*(r: Router; f: FaultRenderer): Router =
   ## A renderer is mounted, not sniffed: this subtree speaks this format.
   r.renderer = f
   result = r
@@ -176,11 +176,11 @@ proc delete*(r: Router; path: string): RouteDef =
 proc patch*(r: Router; path: string): RouteDef =
   r.route("PATCH", tag(mPatch), path)
 
-proc use*(d: RouteDef; h: Handler): RouteDef =
+proc before*(d: RouteDef; h: Handler): RouteDef =
   d.middleware.add filter(h)
   result = d
 
-proc use*(d: RouteDef; m: Middleware): RouteDef =
+proc around*(d: RouteDef; m: Middleware): RouteDef =
   d.middleware.add m
   result = d
 
@@ -196,20 +196,20 @@ proc handle*(d: RouteDef; h: Handler): Router =
 proc stratus*(g: Graph): App =
   App(graph: g, router: routes(), tags: newHttpTags())
 
-proc use*(a: App; h: Handler): App =
-  discard a.router.use(h)
+proc before*(a: App; h: Handler): App =
+  discard a.router.before(h)
   result = a
 
-proc use*(a: App; m: Middleware): App =
-  discard a.router.use(m)
+proc around*(a: App; m: Middleware): App =
+  discard a.router.around(m)
   result = a
 
 proc onResponse*(a: App; f: ResponseFilter): App =
   discard a.router.onResponse(f)
   result = a
 
-proc use*(a: App; f: FaultRenderer): App =
-  discard a.router.use(f)
+proc render*(a: App; f: FaultRenderer): App =
+  discard a.router.render(f)
   result = a
 
 proc mount*(a: App; prefix: string; sub: Router): App =

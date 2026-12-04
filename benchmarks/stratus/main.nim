@@ -39,9 +39,9 @@ proc main() {.passive, raises.} =
     .get("/users/:id", userH)
     .post("/echo", echoH)
     .get("/mw")
-      .use(mw1)
-      .use(mw2)
-      .use(mw3)
+      .before(mw1)
+      .before(mw2)
+      .before(mw3)
       .handle(mwH))
   var cfg = defaultConfig(3001'u16)
   cfg.maxRequests = 10_000_000   # oha -z reuses one connection for the whole run

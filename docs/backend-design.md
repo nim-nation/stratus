@@ -239,7 +239,7 @@ proc getUser(x: Exchange) {.passive.} =
 - Trie por segmentos; métodos por `TagId` (reusa `std/http/httpmsg`).
 - La tabla guarda el `Handler` directamente; H1 ya no obliga a envolverlo en un literal.
 - La cadena de middleware se compone **una vez en `seal()`** (`chain(terminal(handler), mw)`); `dispatch` llama un solo `entry`.
-- Middleware por ruta: `routes().get("/x").use(mw).handle(h)`; sin montar un sub-router en `"/"`.
+- Middleware por ruta: `routes().get("/x").around(mw).handle(h)`; sin montar un sub-router en `"/"`.
 - Un renderer de fault es un valor `FaultRenderer` con `render`; captura config sin alias closure.
 - `app.mount("/prefijo", subApp)`: el sub-app es un valor con sus providers y middlewares; en `seal()` se verifica que los requisitos del hijo los satisface el padre.
 - `seal()` produce un **manifest** (rutas + requisitos): docs, listing y tooling son consumidores del manifest.
@@ -337,13 +337,13 @@ proc getUser(x: Exchange) {.passive.} =
     of Err:   x.fail(NotFound(what: "user"))
 
 let app = stratus(g)
-  .use(requestId())
+  .around(requestId())
   .mount("/api", routes()
-    .use(problemJson())
+    .render(problemJson())
     .get("/users", listUsers)
     .get("/users/:id", getUser))
   .mount("/internal", routes()
-    .use(faultText())
+    .render(faultText())
     .get("/health", health))
   .seal()
 `@

@@ -49,10 +49,10 @@ proc main() {.passive, raises.} =
   info("running on port ", port)
   let g = newGraph()
   let app = stratus(g)
-    .use(withServerTag())
+    .around(withServerTag())
     .mount("/api",
       routes()
-        .use(problemJson())
+        .render(problemJson())
         .get("/health", health)
         .get("/users", listUsers)
         .get("/users/:id", getUser)

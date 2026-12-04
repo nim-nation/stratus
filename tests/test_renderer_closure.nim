@@ -21,7 +21,7 @@ var g = newGraph()
 let tags = newHttpTags()
 let app = stratus(g)
   .mount("/api", routes()
-    .use(prefixed("api: "))
+    .render(prefixed("api: "))
     .get("/ok", ok)
     .get("/boom", boom))
 

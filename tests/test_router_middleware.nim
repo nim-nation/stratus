@@ -38,9 +38,9 @@ proc drive(s: Sealed; path: string): Exchange =
 var g1 = newGraph()
 let log1 = Log(items: @[])
 let app1 = stratus(g1)
-  .use(mw(log1, "app"))
+  .before(mw(log1, "app"))
   .mount("/", routes()
-    .use(mw(log1, "mount"))
+    .before(mw(log1, "mount"))
     .get("/x", handler(log1)))
 let s1 =
   case app1.seal()
@@ -58,7 +58,7 @@ var g2 = newGraph()
 let log2 = Log(items: @[])
 let app2 = stratus(g2)
   .mount("/", routes()
-    .use(stopper(log2))
+    .before(stopper(log2))
     .get("/x", handler(log2)))
 let s2 =
   case app2.seal()
@@ -69,10 +69,10 @@ eqInt(r2.pending.status, 403, "stopper status")
 eqInt(log2.items.len, 1, "chain stopped")
 eqStr(log2.items[0], "stop", "stopper recorded")
 
-# A renderer mounted with use() applies to misses in that subtree.
+# A renderer mounted with render() applies to misses in that subtree.
 var g3 = newGraph()
 let app3 = stratus(g3)
-  .mount("/internal", routes().use(faultText()).get("/health", handler(Log(items: @[]))))
+  .mount("/internal", routes().render(faultText()).get("/health", handler(Log(items: @[]))))
 let s3 =
   case app3.seal()
   of Ok(s): s

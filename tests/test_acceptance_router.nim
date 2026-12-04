@@ -29,11 +29,11 @@ let tags = newHttpTags()
 
 let app = stratus(g)
   .mount("/api", routes()
-    .use(problemJson())
+    .render(problemJson())
     .get("/users", listUsers)
     .get("/users/:id", getUser))
   .mount("/internal", routes()
-    .use(faultText())
+    .render(faultText())
     .get("/health", health))
 
 proc sealOrDie(a: App): Sealed =
