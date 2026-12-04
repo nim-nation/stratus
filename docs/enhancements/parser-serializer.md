@@ -4,14 +4,15 @@
 
 | Stack | text req/s | p99 | CPU | RSS |
 |---|---:|---:|---:|---:|
-| stratus (pool=4) | 86,858 | 1.282 ms | 311.5% | 14.3 MB |
-| go | 101,586 | 2.533 ms | 331.3% | 24.6 MB |
-| axum | 92,731 | 1.286 ms | 215.7% | 6.8 MB |
+| stratus (pool=4, 0.6.5) | **129,812** | **0.830 ms** | 277.7% | 14.4 MB |
+| go | 118,395 | 1.326 ms | 566.9% | 24.7 MB |
+| axum | 125,023 | 0.832 ms | 367.7% | 7.6 MB |
 
-Axum logra más throughput con **menos** CPU y RAM: el objetivo de eficiencia
-no es solo el parser, también el costo por request.
+0.6.5 cambió el resultado: stratus lidera `/text` y p99. Axum sigue siendo
+más eficiente por core y RAM (7.6 MB y 367.7% contra 14.4 MB y 277.7%);
+el objetivo de eficiencia no es solo el parser, también el costo por request.
 
-## Perfil (sample, `/text`, pool=4)
+## Perfil histórico (sample, `/text`, pool=4, pre-coalescing)
 
 ```
 kevent              3705   (espera de IO, no CPU útil)
@@ -24,20 +25,22 @@ rawAlloc              16
 rawDealloc            13
 ```
 
-El parser y las allocs del framework son ruido. El costo está en `sendto`, y
-stratus hace **dos writes por respuesta** (`sendHead` + `sendBody`). Bun/Go
-coalescen head+body en uno. Ese es el gap per-core que queda.
+El parser y las allocs del framework son ruido. El costo estaba en `sendto`:
+stratus hacía **dos writes por respuesta** (`sendHead` + `sendBody`). Bun/Go
+coalescen head+body en uno. Ese era el gap per-core.
 
-El gap es ~13% en throughput. Las optimizaciones de router/headers dieron
-+0.3–1.7% y p99 −2 a −11%: el resto está en el camino HTTP, no en el router.
+**Ya cerrado upstream en 0.6.5** (`cacd6217`, #3318): `sendResponse` serializa
+head + body y hace un solo flush. El salto de ~86k a ~130k en `/text` es ese
+cambio, no el router. Las optimizaciones de router/headers habían dado
++0.3–1.7% y p99 −2 a −11%.
 
 ## Dónde se va el tiempo (confirmado por perfil)
 
 1. `emit`: `HttpMsg` + `prepare` + `addOtherHeader` + `sendHead`/`sendBody`.
-2. `sendHead` y `sendBody` pueden ser **dos syscalls** por respuesta.
+2. ~~`sendHead` y `sendBody` pueden ser dos syscalls~~ → resuelto con `sendResponse`.
 3. El request parsea a un árbol NIF; `requestOf` recorre y copia headers.
 4. `Date` se formatea por respuesta.
-5. `addOtherHeader` crea un nodo `xhdr` incluso para `Content-Type`, que tiene TagId.
+5. `addOtherHeader` crea un nodo `xhdr` incluso para `Content-Type`, que tiene TagId (sigue pendiente).
 
 ## Propuestas
 
@@ -65,8 +68,9 @@ exige.
 
 ### 2. Coalescing head + body
 
-Si no se precomputa, al menos escribir head y body en un buffer de salida y
-hacer un solo write. Hoy el camino es `sendHead` + `sendBody`.
+**Resuelto upstream en 0.6.5** (`cacd6217`, *httpserver: coalesce head and
+body into one flush*, #3318). `sendResponse` serializa head + body y hace un
+solo flush; stratus hereda el cambio sin tocar `serve.nim`.
 
 ### 3. Headers por TagId
 
@@ -101,5 +105,7 @@ de std como fallback y los tests de conformidad de std como red.
 
 ## Estado
 
-No implementado. El `HttpMsg` ya se reusa por conexión; el resto queda para
-después de perfilar.
+El coalescing de head+body ya está en 0.6.5. Stratus fue re-medido con 5
+runs y pool=4; ver la sección de resultados de `benchmarks/README.md`. El
+`HttpMsg` se sigue reusando por conexión. Quedan el fast path precomputado
+y la caché de `Date`; el parser plano sigue siendo opt-in y de riesgo alto.

@@ -130,9 +130,10 @@ run_one() {
 case " $only " in
   *" stratus "*)
     cd "$root"
-    "$nimony" c benchmarks/stratus/main.nim >/dev/null
-    bin=$(find nimcache/c -type f -name main -perm +111 -print0 | xargs -0 ls -t | head -1)
-    [ -n "$bin" ] || { echo "stratus: no binary" >&2; exit 1; }
+    bin="$root/nimcache/bench-stratus-main"
+    rm -f "$bin"
+    "$nimony" c -o:"$bin" benchmarks/stratus/main.nim >/dev/null
+    [ -x "$bin" ] || { echo "stratus: no binary" >&2; exit 1; }
     run_one stratus 3001 "$bin" || echo "stratus: failed"
     ;;
 esac

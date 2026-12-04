@@ -1,14 +1,15 @@
 ## stratus/http/router — routes, mounts and the manifest.
 ##
 ## A Router is a value builder. seal() flattens it into a Sealed: one route
-## list with its middleware already composed, a renderer per subtree, and a
-## manifest that docs and tooling can consume.
+## list with its middleware already composed into a single Handler, a renderer
+## per subtree, and a manifest that docs and tooling can consume.
 
 import std/[result, strutils]
 import std/http/httpmsg
 import vessel
 import ./types
 import ./exchange
+import ./middleware
 
 type
   Route* = ref object
@@ -17,7 +18,8 @@ type
     pattern*: string
     segments*: seq[string]
     handler*: Handler
-    middleware*: seq[Handler]
+    middleware*: seq[Middleware]
+    entry*: Handler
     renderer*: FaultRenderer
 
   RouteInfo* = object
@@ -29,7 +31,7 @@ type
 
   Router* = ref object
     entries*: seq[Route]
-    middleware*: seq[Handler]
+    middleware*: seq[Middleware]
     mounts*: seq[(string, Router)]
     renderer*: FaultRenderer
 
@@ -37,6 +39,15 @@ type
     graph*: Graph
     router*: Router
     tags*: HttpTags
+
+  RouteDef* = ref object
+    ## A route under construction: let a single route carry its own
+    ## middleware without mounting a sub-router at "/".
+    router*: Router
+    meth*: string
+    methodTag*: TagId
+    path*: string
+    middleware*: seq[Middleware]
 
   Sealed* = ref object
     graph*: Graph
@@ -82,13 +93,33 @@ proc paramName(seg: string): string =
 proc isParam(seg: string): bool =
   result = seg.len > 0 and seg[0] == ':'
 
+proc tagOf(meth: string): TagId =
+  case meth
+  of "GET": result = tag(mGet)
+  of "POST": result = tag(mPost)
+  of "PUT": result = tag(mPut)
+  of "DELETE": result = tag(mDelete)
+  of "PATCH": result = tag(mPatch)
+  else: result = TagId(0'u32)
+
 # -------------------------------------------------------------- router --
 
 proc routes*(): Router =
   Router(entries: @[], middleware: @[], mounts: @[], renderer: problemJson())
 
 proc use*(r: Router; h: Handler): Router =
-  r.middleware.add h
+  ## A pre-handler: it runs before the rest and can answer to stop the chain.
+  r.middleware.add filter(h)
+  result = r
+
+proc use*(r: Router; m: Middleware): Router =
+  ## An around middleware: it wraps everything mounted below this router.
+  r.middleware.add m
+  result = r
+
+proc onResponse*(r: Router; f: ResponseFilter): Router =
+  ## A pure post-processor for every route in this subtree.
+  r.middleware.add onResponse(f)
   result = r
 
 proc use*(r: Router; f: FaultRenderer): Router =
@@ -100,26 +131,65 @@ proc mount*(r: Router; prefix: string; sub: Router): Router =
   r.mounts.add (prefix, sub)
   result = r
 
-proc addRoute(r: Router; meth: string; mt: TagId; path: string; h: Handler): Router =
+proc addRoute(r: Router; meth: string; mt: TagId; path: string; h: Handler;
+              mws: seq[Middleware]): Router =
   r.entries.add Route(meth: meth, methodTag: mt, pattern: path,
                       segments: splitPath(path), handler: h,
-                      middleware: @[], renderer: problemJson())
+                      middleware: mws, entry: h, renderer: problemJson())
   result = r
 
 proc get*(r: Router; path: string; h: Handler): Router =
-  r.addRoute("GET", tag(mGet), path, h)
+  r.addRoute("GET", tag(mGet), path, h, @[])
 
 proc post*(r: Router; path: string; h: Handler): Router =
-  r.addRoute("POST", tag(mPost), path, h)
+  r.addRoute("POST", tag(mPost), path, h, @[])
 
 proc put*(r: Router; path: string; h: Handler): Router =
-  r.addRoute("PUT", tag(mPut), path, h)
+  r.addRoute("PUT", tag(mPut), path, h, @[])
 
 proc delete*(r: Router; path: string; h: Handler): Router =
-  r.addRoute("DELETE", tag(mDelete), path, h)
+  r.addRoute("DELETE", tag(mDelete), path, h, @[])
 
 proc patch*(r: Router; path: string; h: Handler): Router =
-  r.addRoute("PATCH", tag(mPatch), path, h)
+  r.addRoute("PATCH", tag(mPatch), path, h, @[])
+
+# ---------------------------------------------------------- route defs --
+
+proc route*(r: Router; meth: string; mt: TagId; path: string): RouteDef =
+  RouteDef(router: r, meth: meth, methodTag: mt, path: path, middleware: @[])
+
+proc route*(r: Router; meth: string; path: string): RouteDef =
+  r.route(meth, tagOf(meth), path)
+
+proc get*(r: Router; path: string): RouteDef =
+  r.route("GET", tag(mGet), path)
+
+proc post*(r: Router; path: string): RouteDef =
+  r.route("POST", tag(mPost), path)
+
+proc put*(r: Router; path: string): RouteDef =
+  r.route("PUT", tag(mPut), path)
+
+proc delete*(r: Router; path: string): RouteDef =
+  r.route("DELETE", tag(mDelete), path)
+
+proc patch*(r: Router; path: string): RouteDef =
+  r.route("PATCH", tag(mPatch), path)
+
+proc use*(d: RouteDef; h: Handler): RouteDef =
+  d.middleware.add filter(h)
+  result = d
+
+proc use*(d: RouteDef; m: Middleware): RouteDef =
+  d.middleware.add m
+  result = d
+
+proc onResponse*(d: RouteDef; f: ResponseFilter): RouteDef =
+  d.middleware.add onResponse(f)
+  result = d
+
+proc handle*(d: RouteDef; h: Handler): Router =
+  d.router.addRoute(d.meth, d.methodTag, d.path, h, d.middleware)
 
 # ------------------------------------------------------------------ app --
 
@@ -128,6 +198,14 @@ proc stratus*(g: Graph): App =
 
 proc use*(a: App; h: Handler): App =
   discard a.router.use(h)
+  result = a
+
+proc use*(a: App; m: Middleware): App =
+  discard a.router.use(m)
+  result = a
+
+proc onResponse*(a: App; f: ResponseFilter): App =
+  discard a.router.onResponse(f)
   result = a
 
 proc use*(a: App; f: FaultRenderer): App =
@@ -140,8 +218,8 @@ proc mount*(a: App; prefix: string; sub: Router): App =
 
 # ---------------------------------------------------------------- seal --
 
-proc flatten(r: Router; prefix: string; inherited: seq[Handler];
-             inheritedRenderer: FaultRenderer; acc: var seq[Route];
+proc flatten(r: Router; prefix: string; inherited: seq[Middleware];
+             acc: var seq[Route];
              prefixes: var seq[(string, FaultRenderer)]) =
   var mw = inherited
   var i = 0
@@ -155,20 +233,28 @@ proc flatten(r: Router; prefix: string; inherited: seq[Handler];
 
   i = 0
   while i < r.entries.len:
-    let pat = joinPath(prefix, r.entries[i].pattern)
+    let rt = r.entries[i]
+    let pat = joinPath(prefix, rt.pattern)
+    var routeMw = mw
+    var j = 0
+    while j < rt.middleware.len:
+      routeMw.add rt.middleware[j]
+      inc j
+    let entry = chain(terminal(rt.handler), routeMw)
     acc.add Route(
-      meth: r.entries[i].meth,
-      methodTag: r.entries[i].methodTag,
+      meth: rt.meth,
+      methodTag: rt.methodTag,
       pattern: pat,
       segments: splitPath(pat),
-      handler: r.entries[i].handler,
-      middleware: mw,
+      handler: rt.handler,
+      middleware: routeMw,
+      entry: entry,
       renderer: rend)
     inc i
 
   i = 0
   while i < r.mounts.len:
-    flatten(r.mounts[i][1], joinPath(prefix, r.mounts[i][0]), mw, rend, acc, prefixes)
+    flatten(r.mounts[i][1], joinPath(prefix, r.mounts[i][0]), mw, acc, prefixes)
     inc i
 
 proc seal*(a: App): Result[Sealed, DepError] =
@@ -178,7 +264,7 @@ proc seal*(a: App): Result[Sealed, DepError] =
   of Ok(g):
     var flat: seq[Route] = @[]
     var prefixes: seq[(string, FaultRenderer)] = @[]
-    flatten(a.router, "", @[], problemJson(), flat, prefixes)
+    flatten(a.router, "", @[], flat, prefixes)
     var man = Manifest(routes: @[])
     var i = 0
     while i < flat.len:
@@ -287,15 +373,6 @@ proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
   let rt = s.routes[idx]
   x.params = params
   x.renderer = rt.renderer
-
-  var i = 0
-  while i < rt.middleware.len:
-    if x.isAnswered: return
-    rt.middleware[i](x)
-    inc i
-
-  if not x.isAnswered:
-    rt.handler(x)
-
+  rt.entry(x)
   if not x.isAnswered:
     x.fail(notFound(x.methodName() & " " & x.req.path))

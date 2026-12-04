@@ -8,9 +8,10 @@ nimony=${NIMONY:-nimony}
 port=${STRATUS_PORT:-18080}
 cd "$root"
 
-"$nimony" c examples/hello/main.nim
-bin=$(find nimcache/c -type f -name main -perm +111 -print0 | xargs -0 ls -t | head -1)
-[ -n "$bin" ] || { echo "integration: FAIL (no binary)"; exit 1; }
+bin="$root/nimcache/stratus-it-main"
+rm -f "$bin"
+"$nimony" c -o:"$bin" examples/hello/main.nim
+[ -x "$bin" ] || { echo "integration: FAIL (no binary)"; exit 1; }
 
 STRATUS_PORT=$port "$bin" > "${TMPDIR:-/tmp}/stratus-it.log" 2>&1 &
 pid=$!
@@ -18,7 +19,10 @@ trap 'kill $pid 2>/dev/null || true' EXIT INT TERM
 sleep 1
 
 body=$(curl -sS --max-time 3 "localhost:$port/api/health")
-[ "$body" = "ok" ] || { echo "integration: FAIL health: $body"; exit 1; }
+[ "$body" = "ok!" ] || { echo "integration: FAIL health: $body"; exit 1; }
+
+headers=$(curl -sS -D - -o /dev/null --max-time 3 "localhost:$port/api/health" | tr -d '\r')
+echo "$headers" | grep -qi '^x-stratus: demo' || { echo "integration: FAIL middleware header"; exit 1; }
 
 code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 "localhost:$port/api/nope")
 [ "$code" = "404" ] || { echo "integration: FAIL 404: $code"; exit 1; }

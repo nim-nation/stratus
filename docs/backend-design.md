@@ -1,11 +1,11 @@
 # stratus — Plan de diseño del backend
 
-**Versión:** 0.2 (post-spikes)
-**Fecha:** 2026-12-02
+**Versión:** 0.3 (revalidada contra 0.6.5)
+**Fecha:** 2026-12-04
 **Reemplaza a:** v0.1 en todo lo que difiera. La v0.1 queda como registro de intención; este documento es el contrato con el compilador.
 **Alcance:** SOLO backend. Sin templates, sin SQL/DB.
-**Lenguaje:** Nimony **0.6.4**, el que está en PATH (`~/Scripts/nimony`). Nada de Nim 2.
-**Estado:** spikes 1–6 corridos y decididos (§8). Tres supuestos de v0.1 no se sostienen; el diseño cambió en consecuencia.
+**Lenguaje:** Nimony **0.6.5**, el que está en PATH (`~/Scripts/nimony`). Nada de Nim 2.
+**Estado:** spikes 1–6 corridos y decididos (§8). Revalidado contra 0.6.5: H1/H2/H6 quedaron resueltos; H3/H5 siguen vigentes. El middleware around y `onResponse` ya están en `stratus/http`.
 
 > **Nota de implementación:** el kernel de inyección descrito como
 > `stratus/dep` vive ahora en el paquete **`vessel`**. `stratus/dep` queda
@@ -20,8 +20,8 @@
 |---|---|---|---|
 | `Handler` | `proc (x): Response` | `proc (x) {.passive, closure.}` (void) | `delay` no captura valores de retorno (H3) |
 | Costura | `delay(run(h,x))` genérico | wrapper **nombrado**, void, no-raising | `delay` rechaza llamadas indirectas y `.raises.` (H3) |
-| `kit` | concept `Service[I,O]` + `>>` | composición en `http`; `kit` opcional en M3 | composición genérica de closures rota (H1); pasividad no expresable en concepts (H2) |
-| Router | tabla de handlers | literales que llaman procs nombrados | asignar un proc passive a un campo closure falla en codegen (H1) |
+| `kit` | concept `Service[I,O]` + `>>` | composición en `http`; `kit` opcional en M3 | H1/H2 resueltos; H5 todavía bloquea el azúcar de aridad |
+| Router | tabla de handlers | handlers y closures directos; composición en `seal()` | H1 resuelto (`#3320`): el campo closure acepta el proc passive |
 | DI storage | `of Box[T]` | `cast[Box[T]]` + `Key` opaca | `case of` no estrecha; el cast es más barato (H4) |
 | `Result` | `ok(v)` | `ok[T,E](v)` donde haga falta | inferencia incompleta (H4) |
 | Azúcar multi-parámetro | plugin “pequeño” opcional | plugin / templates tipados, **M3** | templates no llaman untyped dentro de un proc literal (H5) |
@@ -35,11 +35,11 @@
 
 | Fuente | Rol |
 |---|---|
-| `nimony --version` → `0.6.4 [macosx; arm64]` | La única versión contra la que se diseña |
+| `nimony --version` → `0.6.5 [macosx; arm64]` | La única versión contra la que se diseña |
 | `lib/std/httpserver.nim` | API real: `listenHttp`/`accept`/`next`/`respond`/`beginStream`/`write`/`finish`/`takeStreams`; campos públicos de `HttpServer` |
 | `lib/std/http/httpmsg.nim` | `HttpTags` (`newHttpTags`/`registerHeader`), `MaxHttpTags = 511`, `TagId`, métodos |
 | `lib/std/threadpool.nim` | `initPool`/`submit`/`isPoolWorker`/`threadIdx` (threadvar, 0 en threads ajenos) |
-| `lib/std/parklocks.nim` | Mutex que **parquea la tarea**, no el thread. Existe en 0.6.4 |
+| `lib/std/parklocks.nim` | Mutex que **parquea la tarea**, no el thread. Existe en 0.6.5 |
 | `lib/std/ioring.nim` + `ioring/core/types.nim` | `Deadline`, `never`, `earlier`, `afterMs`, `millisUntil` |
 | `lib/std/streamio.nim` | `Reader`/`Writer` move-only: `=copy` y `=dup` son `{.error.}` |
 | `lib/std/result.nim` | `Result[T,E]` sobre sum types nativos |
@@ -59,7 +59,7 @@ Rechazado de todos: el contexto mutable compartido (`req.locals`), el color asyn
 
 ## 2. Fundamentos: qué da Nimony y qué obliga
 
-| Hecho verificado en 0.6.4 | Consecuencia |
+| Hecho verificado en 0.6.5 | Consecuencia |
 |---|---|
 | `std/httpserver` existe y `next()` ya resuelve 400/408/431, `Host`, keep-alive, drenaje y, si un handler no respondió, **manda 500 y cierra** | No se escribe servidor HTTP. La “respuesta exactamente una” viene gratis a nivel conexión |
 | `accept` devuelve `isClosed` como señal de shutdown | El loop de accept no necesita condición extra |
@@ -78,7 +78,7 @@ Rechazado de todos: el contexto mutable compartido (`req.locals`), el color asyn
 
 ## 3. Tesis
 
-Nombre: **stratus**. Paquete `stratus` (módulos `stratus/http` y `stratus/serve`) sobre el paquete **`vessel`** (DI). `stratus/kit` queda **opcional** (M3), porque 0.6.4 no permite la abstracción genérica que lo justificaba.
+Nombre: **stratus**. Paquete `stratus` (módulos `stratus/http` y `stratus/serve`) sobre el paquete **`vessel`** (DI). `stratus/kit` queda **opcional** (M3): H1/H2 ya no lo bloquean, pero H5 todavía bloquea el azúcar de aridad que lo justificaba.
 
 1. **El núcleo no sabe HTTP.** El DI compila sin red.
 2. **Todo lo que puede ser un valor, es un valor.** Request, Response, Fault. Handlers testeables sin socket.
@@ -86,7 +86,7 @@ Nombre: **stratus**. Paquete `stratus` (módulos `stratus/http` y `stratus/serve
 4. **Nada se parquea sin deadline.** Absolutas; `earlier` solo aprieta. El budget se hereda por scope.
 5. **La magia se paga en un solo lugar.** La costura (§5): ~15 líneas, con tres restricciones que el compilador impone y que se respetan, no se esquivan.
 6. **Sin ramas por estilo de despliegue.** El kernel branchea sobre hechos de protocolo o capacidad; jamás sobre “qué clase de app es”.
-7. **El compilador manda.** Donde 0.6.4 no llega (H1, H2), el diseño **rodea**; no se fuerza con casts, macros ni capas que el compilador no puede chequear. Cuando el compilador avance, se simplifica.
+7. **El compilador manda.** Donde 0.6.5 no llega (H3, H5), el diseño **rodea**; no se fuerza con casts, macros ni capas que el compilador no puede chequear. Donde ya llega (H1, H2, H6), se simplifica y se borra el rodeo.
 
 ### Reglas de dependencia
 
@@ -144,29 +144,26 @@ type
 - Recursos únicos: providers move-only con `owned`/`sink owned`.
 - **Headless:** CLI, workers y tests usan el grafo sin HTTP.
 
-### 4.2 Composición — por qué `kit` se posterga
+### 4.2 Composición — middleware y por qué `kit` sigue opcional
 
-v0.1 asumía `Service[I,O] = concept proc run(s: var Self; x: I): O`. En 0.6.4 eso no existe para servicios passive:
-
-- un impl `.passive` **no satisface** el concept (spike 3);
-- poner `.passive` en la firma del concept tampoco (spike 3);
-- un genérico sin constraint no compila (binding eager);
-- y componer closures passive genéricas rompe los tres backends (H1).
-
-**Decisión:** la composición HTTP vive en `stratus/http` como `seq[Handler]` + un loop nombrado. Es monomórfica, verificable y suficiente para M1/M2. `stratus/kit` vuelve en M3 **solo** si el plugin genera cadenas monomorfizadas; no se finge una abstracción que el compilador no sostiene.
+H1/H2 quedaron resueltos en 0.6.5: una closure passive puede llamar a otra closure passive, y un `concept` con `run` passive se satisface. Eso es exactamente lo que necesitaba el middleware around. La composición vive en `stratus/http`, no en `kit`:
 
 `@nim
 type
   Handler* = proc (x: Exchange) {.passive, closure.}
+  Middleware* = proc (next: Handler): Handler {.closure, noSideEffect.}
 
-  Pipeline* = object
-    steps*: seq[Handler]
-
-proc run*(p: Pipeline; x: Exchange) {.passive.} =
-  for s in p.steps: s(x)
+func chain*(last: Handler; mws: seq[Middleware]): Handler =
+  result = last
+  var i = mws.len - 1
+  while i >= 0:
+    result = mws[i](result)
+    dec i
 `@
 
-Verificado: una `seq` de closures construidas como **literales** que llaman procs nombrados despacha correctamente.
+La fábrica es **pura** (`func`, `noSideEffect`): corre en `seal()`, no por request. El `Handler` que devuelve es passive y puede llamar `next`. Una fábrica que hace side effects o llama un proc passive no compila (`ci/check_middleware_purity.sh`); esa es la garantía, no una convención.
+
+`stratus/kit` vuelve en M3 **solo** si aparece un consumidor que necesite otra cosa (el azúcar de aridad sigue bloqueado por H5). No se finge una abstracción que el compilador no sostiene.
 
 ### 4.3 `stratus/http`
 
@@ -200,12 +197,14 @@ type
     of TooMany:         retryAfterMs*: int
     of Internal:        trace*: string
 
-  FaultRenderer* = proc (f: Fault): Response {.closure.}   # puro: no suspende
+  FaultRenderer* = ref object                 # valor; config en su closure
+    fn: proc (f: Fault): Response {.closure.}
 
+proc render*(r: FaultRenderer; f: Fault): Response
 proc problemJson*(): FaultRenderer    # RFC 9457; default reemplazable
 `@
 
-La representación se elige **montando**, no olfateando: `/api` monta `problemJson()`, otro subárbol monta otra cosa. Es un valor puro, así que el concept/closure no tiene los problemas de H1.
+La representación se elige **montando**, no olfateando: `/api` monta `problemJson()`, otro subárbol monta otra cosa. El renderer es un valor (`ref object`) con `render`: captura configuración sin depender de un alias closure y sin H6.
 
 #### IntoResponse
 
@@ -238,14 +237,10 @@ proc getUser(x: Exchange) {.passive.} =
 #### Router y mount
 
 - Trie por segmentos; métodos por `TagId` (reusa `std/http/httpmsg`).
-- La tabla se construye con **literales**:
-
-`@nim
-routes.add(proc (x: Exchange) {.passive, closure.} = getUser(x))
-`@
-
-  Asignar un proc passive a un campo closure falla en codegen (H1); el literal que llama a un proc nombrado sí funciona (verificado).
-- Cadenas aplanadas en `seal()`.
+- La tabla guarda el `Handler` directamente; H1 ya no obliga a envolverlo en un literal.
+- La cadena de middleware se compone **una vez en `seal()`** (`chain(terminal(handler), mw)`); `dispatch` llama un solo `entry`.
+- Middleware por ruta: `routes().get("/x").use(mw).handle(h)`; sin montar un sub-router en `"/"`.
+- Un renderer de fault es un valor `FaultRenderer` con `render`; captura config sin alias closure.
 - `app.mount("/prefijo", subApp)`: el sub-app es un valor con sus providers y middlewares; en `seal()` se verifica que los requisitos del hijo los satisface el padre.
 - `seal()` produce un **manifest** (rutas + requisitos): docs, listing y tooling son consumidores del manifest.
 
@@ -310,7 +305,7 @@ proc call*(h: Handler; x: Exchange) {.passive.} =
   suspend()
 `@
 
-Verificado end-to-end con `initPool(1)`. Tres restricciones que **no** son negociables en 0.6.4:
+Verificado end-to-end con `initPool(1)`. Tres restricciones que **no** son negociables en 0.6.5:
 
 1. `delay` necesita una **llamada directa a un proc nombrado**; `delay(h(x))` no compila.
 2. El callee debe devolver **void**; el resultado va por el `Exchange`.
@@ -366,9 +361,9 @@ Mismo `Fault`, dos representaciones, cero ramas por estilo en el kernel. La form
 5. **Fake en tests** vía `override` sin tocar handlers.
 6. **Clave faltante = error de arranque**, nunca 500 en runtime.
 7. **Manifest consumible:** listing de rutas desde `seal()`.
-8. **Regresión H1:** un test que falla si alguien compone closures passive genéricas; sirve para detectar cuándo el compilador lo arregla.
+8. **Regresión H1:** un test que compone closures passive (middleware around); falla si el compilador retrocede.
 9. **Tarea no-raising:** un handler que lanza no tumba el proceso ni el pool.
-10. **Router con literales:** el manifest se recorre y despacha.
+10. **Router con handlers directos:** el manifest se recorre y despacha.
 
 ---
 
@@ -383,7 +378,7 @@ Mismo `Fault`, dos representaciones, cero ramas por estilo en el kernel. La form
 | 5 | concept `typedesc[Self]` | ✅ | `Result[Self, Fault]` incluido |
 | 6 | `Exchange` `ref object` | ✅ | sin aliasing |
 
-### Repro de H1 (el bloqueante)
+### Repro de H1 (histórico, ya resuelto)
 
 `@nim
 import std/syncio
@@ -398,11 +393,10 @@ let f = chain(inc)
 echo f(3)
 `@
 
-- C: `incompatible function pointer types … with Continuation`
-- nativo: `arkham: aggrAddr of local … [AssertionDefect]`
-- LLVM: `nifcore: advancing past end of scope [AssertionDefect]`
-
-Reportado upstream (ver Apéndice D).
+En 0.6.5 el mismo programa imprime `4` sin errores. Lo destrabó
+`ac7bf21a` (sigmatch: keep the closure conversion when narrowing a routine
+choice, #3320), que también arregla el path LLVM. El repro queda como
+test de regresión histórico.
 
 ---
 
@@ -414,10 +408,10 @@ Reportado upstream (ver Apéndice D).
 | **M0** | `dep` completo + consumidor headless | test 6; `override`; dos scopes |
 | **M1** | `http` mínimo: Exchange, Response, Fault, IntoResponse, `problemJson`, adapter a `std/httpserver`, costura | GET real; 404 por Fault; streaming; handler sin socket |
 | **M2** | router + `mount` + `seal` + manifest | tests 4 y 6 |
-| **M2.5** | composición `seq[Handler]` en `http` + pipelines objeto | 3 middlewares sin closures compuestas |
-| **M3** | adaptadores de aridad (plugin/templates tipados), `staticChain`, validador del grafo DI | azúcar multi-parámetro |
+| **M2.5** | composición `Middleware` en `http`: around, `onResponse`, por ruta | ✅ hecho; fábricas puras verificadas |
+| **M3** | adaptadores de aridad (plugin/templates tipados), validador del grafo DI | azúcar multi-parámetro; H5 sigue bloqueando |
 
-Siguiente paso concreto: **F0 + M0**, con el repro de H1 ya reportado.
+Estado: F0, M0, M1, M2 y M2.5 completos. Siguiente paso concreto: **M3** (azúcar de aridad) cuando H5 avance; el validador del grafo DI es independiente.
 
 ---
 
@@ -433,7 +427,7 @@ Siguiente paso concreto: **F0 + M0**, con el repro de H1 ya reportado.
 - Sin paquete de vocabulario propio.
 - Sin ramas por estilo de despliegue en el kernel.
 - Sin promesa de cero coste.
-- **Sin forcejear contra 0.6.4:** si el compilador no lo expresa, se rodea y se documenta; no se tapa con casts ni con capas no chequeadas.
+- **Sin forcejear contra 0.6.5:** si el compilador no lo expresa, se rodea y se documenta; no se tapa con casts ni con capas no chequeadas.
 
 ---
 
@@ -462,7 +456,7 @@ Siguiente paso concreto: **F0 + M0**, con el repro de H1 ya reportado.
 | `faultPages` como librería → política de la app | El 404 no lo sabe ninguna librería |
 | `Handler` devuelve void | `delay` no captura retornos (H3) |
 | `of Box[T]` → `cast[Box[T]]` | `case of` no estrecha; el cast es más barato (H4) |
-| `Service[I,O]` concept → composición monomórfica | Pasividad no expresable en concepts (H2) |
+| `Service[I,O]` concept → composición monomórfica | H2 resuelto; el azúcar de aridad sigue en M3 por H5 |
 
 ## Apéndice C — Invariantes para el futuro
 
@@ -474,12 +468,14 @@ Siguiente paso concreto: **F0 + M0**, con el repro de H1 ya reportado.
 6. Cualquier rama del kernel sobre “estilo de app” es un bug de diseño.
 7. Toda restricción impuesta por el compilador se documenta con su repro; no se esconde.
 
-## Apéndice D — Hallazgos del compilador (0.6.4)
+## Apéndice D — Hallazgos del compilador (0.6.5)
 
 | ID | Hallazgo | Impacto | Estado |
 |---|---|---|---|
-| H1 | Un `{.passive, closure.}` que llama a un parámetro closure rompe los 3 backends | Bloquea `kit` genérico | Reportado upstream |
-| H2 | Un impl `.passive` no satisface un `concept`; sin constraint no compila | Bloquea `Service[I,O]` | Diseño rodeado |
-| H3 | `delay` rechaza llamada indirecta, retorno de valor y `.raises.` | Fija la forma de `Handler` y `serveConn` | Documentado en la costura |
-| H4 | `case of` no estrecha refs; `ok(v)` no siempre infiere `E` | DI con `cast`; `ok[T,E]` explícito | Resuelto |
-| H5 | Un template no puede llamar un param `untyped` dentro de un proc literal | Azúcar multi-parámetro a M3 | Resuelto con templates tipados |
+| H1 | Un `{.passive, closure.}` que llama a un parámetro closure rompía los 3 backends | Bloqueaba `kit` y middleware around | **Resuelto** en 0.6.5 (`#3320`); repro imprime `4` |
+| H2 | Un impl `.passive` no satisfacía un `concept` | Bloqueaba `Service[I,O]` | **Resuelto/verificado**; `kit` queda por H5 |
+| H3 | `delay` rechaza llamada indirecta, retorno de valor y `.raises.` | Fija la forma de `Handler` y `serveConn` | Sigue vigente |
+| H4 | `case of` no estrecha refs; `ok(v)` no siempre infiere `E` | DI con `cast`; `ok[T,E]` explícito | Sigue vigente |
+| H5 | Un template no puede llamar un param `untyped` o `typed` dentro de un proc literal | Azúcar multi-parámetro a M3 | Sigue vigente; probado en 0.6.5 |
+| H6 | Un alias de proc `{.closure.}` se bajaba como nimcall en temporales passive | Bloqueaba renderers con config | **Resuelto**; `FaultRenderer` es `ref object` con `render` |
+| H7 | `T(@[])` para un alias de `seq` dispara un bug de `isTrivial` | Constructores de headers | Sigue vigente; `newSeq[Header]()` |

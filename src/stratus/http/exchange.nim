@@ -75,7 +75,7 @@ proc respond*[T: IntoResponse](x: Exchange; v: T) =
 
 proc fail*(x: Exchange; f: Fault) =
   if x.answered: return
-  x.respond(x.renderer(f))
+  x.respond(x.renderer.render(f))
 
 proc respond*[T: IntoResponse](x: Exchange; r: Result[T, Fault]) =
   ## Interpret a Result at the HTTP boundary: Ok becomes a value, Err becomes

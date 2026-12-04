@@ -38,7 +38,11 @@ proc main() {.passive, raises.} =
     .get("/big", bigH)
     .get("/users/:id", userH)
     .post("/echo", echoH)
-    .mount("/", routes().use(mw1).use(mw2).use(mw3).get("/mw", mwH)))
+    .get("/mw")
+      .use(mw1)
+      .use(mw2)
+      .use(mw3)
+      .handle(mwH))
   var cfg = defaultConfig(3001'u16)
   cfg.maxRequests = 10_000_000   # oha -z reuses one connection for the whole run
   let poolEnv = getEnv("STRATUS_POOL")

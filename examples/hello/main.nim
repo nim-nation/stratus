@@ -1,18 +1,28 @@
 ## A minimal stratus server.
 ##
-##   nimony c -r examples/hello/main.nim
+##   nimony c -o:bin/stratus-hello examples/hello/main.nim
+##   ./bin/stratus-hello
 ##   curl -i localhost:8080/api/health
 ##   curl -i localhost:8080/api/nope
 ##
 ## Set STRATUS_PORT to listen elsewhere (the integration test uses 18080).
 
-import std/[syncio, envvars, strutils]
+import std/[syncio, envvars, strutils, logging]
 import vessel
 import stratus/http
 import stratus/serve
 
+var logger = newConsoleLogger(fmtStr = verboseFmtStr)
+addHandler(logger)
+
+func withServerTag(): Middleware =
+  result = proc (next: Handler): Handler {.closure.} =
+    result = proc (x: Exchange) {.passive, closure.} =
+      next(x)
+      x.pending.setHeader("x-stratus", "demo")
+
 proc health(x: Exchange) {.passive.} =
-  x.respond(text("ok"))
+  x.respond(text("ok!"))
 
 proc listUsers(x: Exchange) {.passive.} =
   x.respond(json("[{\"id\":1,\"name\":\"ada\"}]"))
@@ -35,14 +45,19 @@ proc portFromEnv(): uint16 =
       result = 8080'u16
 
 proc main() {.passive, raises.} =
+  let port = portFromEnv()
+  info("running on port ", port)
   let g = newGraph()
   let app = stratus(g)
-    .mount("/api", routes()
-      .use(problemJson())
-      .get("/health", health)
-      .get("/users", listUsers)
-      .get("/users/:id", getUser))
-  run(app, defaultConfig(portFromEnv()))
+    .use(withServerTag())
+    .mount("/api",
+      routes()
+        .use(problemJson())
+        .get("/health", health)
+        .get("/users", listUsers)
+        .get("/users/:id", getUser)
+    )
+  run(app, defaultConfig(port))
 
 try:
   main()

@@ -9,6 +9,11 @@
   result-aware boundary.
 - Do not add DB-specific error mapping here; that is Breeze.
 - Do not add generic Result combinators; that is tide.
-- Nimony 0.6.4 does not support generic UFCS with brackets. Use
+- Middleware is a pure factory: `func name(...): Middleware`, returning a
+  `{.passive, closure.}` Handler. Never mark the factory `.passive`; it runs
+  in `seal()`. Post-processors take `var Response` (Response is move-only).
+- Route-level middleware is `routes().get("/x").use(mw).handle(h)`; do not
+  reintroduce the `mount("/", ...)` workaround.
+- Nimony 0.6.5 does not support generic UFCS with brackets. Use
   `q.findOne(User, db)`, not `q.findOne[User](db)`.
 - Keep `docs/composition.md` and the golden-path tests in sync.

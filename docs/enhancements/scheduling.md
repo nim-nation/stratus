@@ -54,7 +54,7 @@ límite a >100k; medir antes de cambiarlo. No repetir el round-robin.
 - No romper la afinidad del io ring.
 - `shutdownPool` al startup para honrar `poolSize` es un workaround del
   import-time init de `std/ioring`; hacerlo antes de aceptar conexiones.
-- H1 sigue bloqueando composiciones genéricas; el scheduling no lo toca.
+- H1/H2 quedaron resueltos en 0.6.5; el scheduling no cambia por eso.
 
 ## Estado
 

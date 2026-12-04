@@ -6,9 +6,11 @@
 import ./http/types
 import ./http/exchange
 import ./http/json
+import ./http/middleware
 import ./http/router
 
 export types
 export exchange
 export json
+export middleware
 export router

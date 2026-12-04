@@ -125,11 +125,18 @@ type
     of Internal:
       trace*: string
 
-  FaultRenderer* = proc (f: Fault): Response
-    ## Pure and non-capturing. 0.6.4 lowers a closure-typed alias to the wrong
-    ## representation when a passive proc's temporary holds it (H6); nimcall
-    ## has one representation and no such hole. A renderer that needs config
-    ## can be a ref object with a render method later.
+  FaultRenderer* = ref object
+    ## A value that turns a Fault into a Response. Configuration lives in the
+    ## closure it carries, so a renderer is replaceable by mounting. It is a
+    ## value, not a bare closure alias: the config survives, the type is one
+    ## representation, and no passive-proc temporary can lose it.
+    fn: proc (f: Fault): Response {.closure.}
+
+func renderer*(fn: proc (f: Fault): Response {.closure.}): FaultRenderer =
+  FaultRenderer(fn: fn)
+
+proc render*(r: FaultRenderer; f: Fault): Response =
+  r.fn(f)
 
 proc notFound*(what: string): Fault =
   Fault(kind: NotFound, what: what)
@@ -214,19 +221,19 @@ proc numField(name: string; n: int): string =
 proc problemJson*(): FaultRenderer =
   ## RFC 9457. The default for an API subtree, and replaceable: nothing in
   ## the kernel knows this format.
-  result = proc (f: Fault): Response =
+  result = renderer(proc (f: Fault): Response {.closure.} =
     let status = statusOf(f)
     let body = "{" & field("type", "about:blank") & "," &
                field("title", titleOf(f)) & "," &
                numField("status", status) & "," &
                field("detail", detailOf(f)) & "}"
     result = json(body, status)
-    result.setHeader("Content-Type", "application/problem+json")
+    result.setHeader("Content-Type", "application/problem+json"))
 
 proc faultText*(): FaultRenderer =
   ## The same Fault, another representation. Used by /internal in the example.
-  result = proc (f: Fault): Response =
-    result = text(titleOf(f) & ": " & detailOf(f), statusOf(f))
+  result = renderer(proc (f: Fault): Response {.closure.} =
+    result = text(titleOf(f) & ": " & detailOf(f), statusOf(f)))
 
 # --------------------------------------------------------- into response --
 

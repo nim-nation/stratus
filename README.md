@@ -1,7 +1,7 @@
 # stratus
 
-Backend para **Nimony 0.6.4**. Sin templates, sin SQL/DB, sin `async`/`await`.
-El documento de diseño es [docs/backend-design.md](docs/backend-design.md) (v0.2).
+Backend para **Nimony 0.6.5**. Sin templates, sin SQL/DB, sin `async`/`await`.
+El documento de diseño es [docs/backend-design.md](docs/backend-design.md) (v0.3).
 
 Es **un solo paquete** (`stratus.nimble`). `http` y `serve` son módulos
 con una frontera interna; `stratus/dep` es un shim de compatibilidad sobre
@@ -13,11 +13,11 @@ con una frontera interna; `stratus/dep` es un shim de compatibilidad sobre
 |---|---|---|
 | `vessel` | ✅ M0 | DI standalone: `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `child`, `override`, `seal()` con ciclos y claves faltantes |
 | `stratus/dep` | ✅ | Shim de compatibilidad: reexporta `vessel`; se elimina en 1.0 |
-| `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream/upgrade), `Fault` + `FaultRenderer`, `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, renderer por subárbol |
+| `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream/upgrade), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, middleware around/`onResponse` por subárbol y por ruta |
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
-| `stratus/kit` | ⏸ M3 | Bloqueado por H1/H2 (ver abajo): 0.6.4 no permite componer closures passive genéricas |
+| `stratus/kit` | ⏸ M3 | H1/H2 ya no bloquean; H5 sigue bloqueando el azúcar de aridad. La composición HTTP vive en `stratus/http` |
 
-Tests: **152 checks unitarios** en 14 archivos + integración real con `curl`.
+Tests: **198 checks unitarios** en 17 archivos + integración real con `curl`.
 El DI tiene **54 checks** en `vessel/tests`.
 Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
 express, elysia y fastapi).
@@ -62,11 +62,11 @@ que conoce a los tres y usa tide para la composición de `Result`.
 
 ## Requisitos
 
-Nimony 0.6.4 en el `PATH`:
+Nimony 0.6.5 en el `PATH` (la composición de middleware necesita `#3320`):
 
 ```sh
 export PATH="$HOME/Scripts/nimony/bin:$PATH"
-nimony --version   # 0.6.4
+nimony --version   # 0.6.5
 ```
 
 El paquete `vessel` vive en `../vessel`; `nimony.paths` lo resuelve.
@@ -75,11 +75,19 @@ El paquete `vessel` vive en `../vessel`; `nimony.paths` lo resuelve.
 
 ```sh
 cd stratus
-nimony c -r examples/hello/main.nim
+mkdir -p bin
+nimony c -o:bin/stratus-hello examples/hello/main.nim
+./bin/stratus-hello
+
+# en otra terminal
 curl -i localhost:8080/api/health
 curl -i localhost:8080/api/users/7
 curl -i localhost:8080/api/nope
 ```
+
+Sin `-o`, `nimony c` deja el binario en
+`nimcache/c/<hash>/main`, no al lado del fuente. `-r` lo ejecuta pero no
+cambia esa ruta.
 
 ```nim
 import std/syncio
@@ -103,6 +111,10 @@ try:
 except:
   echo "server failed"
 ```
+
+El ejemplo instala el logger con `addHandler(logger)`; `newConsoleLogger`
+solo lo construye. Los handlers de `std/logging` son thread-local, así que
+cada worker tendría que registrar el suyo si querés logging desde handlers.
 
 ## API
 
@@ -136,6 +148,48 @@ proc getUser(x: Exchange) {.passive.} =
 `Handler = proc (x: Exchange) {.passive, closure.}`. Devuelve `void`: la
 respuesta se escribe en el exchange. Es la consecuencia directa de H3.
 
+### Middleware
+
+Un middleware es una **fábrica pura** que recibe el siguiente `Handler` y
+devuelve otro. No suspende: se ejecuta en `seal()`, una sola vez. El
+`Handler` que devuelve sí suspende y corre por request.
+
+```nim
+type Middleware* = proc (next: Handler): Handler {.closure, noSideEffect.}
+
+func withServerTag(): Middleware =
+  result = proc (next: Handler): Handler {.closure.} =
+    result = proc (x: Exchange) {.passive, closure.} =
+      next(x)
+      x.pending.setHeader("x-stratus", "demo")
+```
+
+El `noSideEffect` no es decorativo: una fábrica que hace `echo`, toca el
+mundo o llama un proc passive **no compila**. El handler que devuelve puede
+hacer todo eso. `ci/check_middleware_purity.sh` verifica los tres casos.
+
+Formas de montaje:
+
+```nim
+let app = stratus(g)
+  .use(withServerTag())                  # around para toda la app
+  .mount("/api", routes()
+    .use(auth)                           # pre-handler: puede cortar
+    .onResponse(addRequestId())          # post-proceso del subárbol
+    .get("/users", listUsers)
+    .get("/admin")
+      .use(auth)                         # middleware de una sola ruta
+      .onResponse(addCacheHeaders())
+      .handle(admin))
+
+# También: routes().get("/x").use(mw).handle(h)
+```
+
+`filter(h)` adapta un pre-handler; `onResponse(f)` recibe
+`var Response` (no se puede copiar: `bkStream` es move-only). El terminal
+de una ruta matcheada también pasa por los post-filtros, así que un 404 de
+handler se ve como cualquier respuesta.
+
 ### Resultados en el borde
 
 El handler puede terminar con un `Result`; el `Exchange` interpreta el
@@ -164,6 +218,8 @@ let app = stratus(g)
 ```
 
 Mismo `Fault`, dos formatos, cero ramas por estilo en el kernel.
+`FaultRenderer` es un valor (`ref object`) con `render`; un renderer
+configurable captura su configuración sin depender de un alias closure.
 
 ## La costura
 
@@ -178,7 +234,7 @@ proc call*(h: Handler; x: Exchange) {.passive.} =
   suspend()
 ```
 
-Tres restricciones de 0.6.4 que la forma respeta:
+Tres restricciones de 0.6.5 que la forma respeta:
 
 1. `delay` necesita una llamada directa a un proc **nombrado**.
 2. El callee devuelve `void`; el resultado va por el `Exchange`.
@@ -189,27 +245,29 @@ Tres restricciones de 0.6.4 que la forma respeta:
 Están documentadas con repros en [docs/backend-design.md](docs/backend-design.md).
 El código las rodea; no las esconde.
 
-| ID | Restricción | Cómo la rodea stratus |
+| ID | Restricción | Estado en 0.6.5 y cómo lo trata stratus |
 |---|---|---|
-| H1 | Un `{.passive, closure.}` que llama a un parámetro closure rompe los 3 backends | Sin combinadores genéricos; `seq[Handler]` + entry points nombrados |
-| H2 | Un impl `.passive` no satisface un `concept` | No hay `Service[I,O]`; la composición es monomórfica |
-| H3 | `delay` rechaza llamadas indirectas, retorno de valor y `.raises.` | `runStep` nombrado, void, no-raising |
-| H4 | `case e of Box[T]` no estrecha; `ok(v)` no siempre infiere `E` | `cast[Box[T]]` + `ok[T,E](v)` |
-| H5 | Un template no puede llamar un parámetro `untyped` dentro de un proc literal | Azúcar multi-parámetro diferido a M3 (plugin / templates tipados) |
-| H6 | Un alias de proc `{.closure.}` se baja como nimcall en temporales de un proc passive | `FaultRenderer` es nimcall (renderers puros, sin captura) |
-| H7 | `T(@[])` para un alias de `seq` dispara un bug de `isTrivial` | `newSeq[Header]()` en los constructores |
+| H1 | Un `{.passive, closure.}` que llama a un parámetro closure rompía los 3 backends | **Resuelto** por `#3320`. `Middleware = proc (next: Handler): Handler {.closure, noSideEffect.}` y `chain`/composición en `seal()` |
+| H2 | Un impl `.passive` no satisface un `concept` | **Resuelto/verificado**; `kit` queda opcional por H5, no por H2 |
+| H3 | `delay` rechaza llamadas indirectas, retorno de valor y `.raises.` | Sigue vigente; `runStep` nombrado, void, no-raising |
+| H4 | `case e of Box[T]` no estrecha; `ok(v)` no siempre infiere `E` | Sigue vigente; `cast[Box[T]]` + `ok[T,E](v)` |
+| H5 | Un template no puede llamar un parámetro `untyped` dentro de un proc literal | Sigue vigente; bloquea el azúcar de aridad de M3 |
+| H6 | Un alias de proc `{.closure.}` se bajaba como nimcall en temporales passive | **Resuelto**; `FaultRenderer` es un valor `ref object` con `render`, así que captura config sin alias |
+| H7 | `T(@[])` para un alias de `seq` dispara un bug de `isTrivial` | Sigue vigente; `newSeq[Header]()` en los constructores |
 
 ## Tests y CI
 
 ```sh
 cd stratus
-./ci/check.sh              # nif-closure + todos los unit tests
+./ci/check.sh              # nif-closure + pureza de middleware + unit tests
 ./tests/integration.sh     # compila el ejemplo, levanta el server, curl
 ```
 
 Los tests de HTTP están granularizados por área: `test_headers`,
 `test_response`, `test_fault`, `test_into_response`, `test_result_response`,
-`test_exchange_*`, `test_router_*`, `test_seam` y `test_acceptance_router`.
+`test_exchange_*`, `test_router_*`, `test_middleware_chain`,
+`test_router_route_middleware`, `test_renderer_closure`, `test_seam` y
+`test_acceptance_router`.
 La guía de composición del stack vive en [docs/composition.md](docs/composition.md). El DI vive en
 `../vessel/tests`; `test_dep_compat` verifica que `stratus/dep` reexporta
 exactamente los mismos tipos de `vessel`. El harness es `tests/harness.nim`.
@@ -217,15 +275,17 @@ exactamente los mismos tipos de `vessel`. El harness es `tests/harness.nim`.
 - `check_nif_closure.sh`: compila un probe que solo importa `stratus/dep`
   (el shim sobre `vessel`) y lee el `--depfile` del compilador; falla si la
   clausura toca `http`/`serve`, `siphon` o `breeze`.
+- `check_middleware_purity.sh`: compila fábricas puras e impuras; falla si una
+  fábrica con side effects o con una llamada passive llega a `Middleware`.
 
 ## Desviaciones respecto de v0.2
 
 - **Router:** scan lineal por segmentos, no trie. La interfaz (`Route`,
   `Sealed`, manifest) es la misma; el trie es una optimización drop-in.
-- **Middleware:** pre-handler (puede responder y cortar). No hay post-proceso
-  envolviendo la respuesta porque el `Chain`/`Outcome` genérico es H1.
-- **`FaultRenderer`:** nimcall, no closure (H6). Un renderer con configuración
-  puede ser un `ref object` con método `render` cuando haga falta.
+- **Middleware:** composición around en `seal()`, `onResponse` por subárbol y
+  middleware por ruta. Las fábricas son puras (`{.closure, noSideEffect.}`).
+- **`FaultRenderer`:** es un valor `ref object` con `render`, no un alias de
+  proc. Captura configuración sin H6 y sin carreras de representación.
 - **`LaneLocal`:** eliminado del DI. Un lane será un scope de larga vida en
   `stratus` cuando M3 lo necesite; el kernel no conoce threads.
 - **Deadlines:** se guardan en el `Exchange` y el listener aplica

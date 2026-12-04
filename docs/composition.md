@@ -28,7 +28,7 @@ proc getUser(x: Exchange) {.passive.} =
 Lease: “traé el User con query(users), where(id), findOne(User, db); después
 respondé JSON”.
 
-## Nimony 0.6.4
+## Nimony 0.6.5
 
 Nimony no soporta UFCS genérico con corchetes:
 
@@ -41,6 +41,26 @@ La forma portable usa un `typedesc`:
 ```nim
 q.findOne(User, db)
 q.findAll(User, db)
+```
+
+## Middleware
+
+- Una **fábrica** de middleware es pura: `func nombre(...): Middleware`.
+  No lleva `.passive`; corre en `seal()`, no por request.
+- El `Handler` que devuelve sí es `{.passive, closure.}` y puede llamar
+  `next` o no hacerlo (short-circuit).
+- El handler conserva **un solo terminal**: `respond`/`respondJson`.
+  El post-proceso muta `x.pending` o un `var Response`; nunca responde de
+  nuevo.
+- Por ruta: `routes().get("/x").use(mw).handle(h)`.
+- Por subárbol: `routes().use(mw).onResponse(f)`.
+
+```nim
+func withServerTag(): Middleware =
+  result = proc (next: Handler): Handler {.closure.} =
+    result = proc (x: Exchange) {.passive, closure.} =
+      next(x)
+      x.pending.setHeader("x-stratus", "demo")
 ```
 
 ## Terminales
