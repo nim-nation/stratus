@@ -7,7 +7,7 @@
 ## Set STRATUS_PORT to listen elsewhere (the integration test uses 18080).
 
 import std/[syncio, envvars, strutils]
-import stratus/dep
+import vessel
 import stratus/http
 import stratus/serve
 

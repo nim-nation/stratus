@@ -1,7 +1,7 @@
 import std/[syncio, assertions, strutils]
 import std/result
 import std/http/httpmsg
-import stratus/dep
+import vessel
 import stratus/http
 
 {.feature: "assumeSync".}

@@ -2,7 +2,7 @@ import std/[syncio, assertions]
 import std/threadpool
 import std/channels
 import std/http/httpmsg
-import stratus/dep
+import vessel
 import stratus/http
 import ./harness
 

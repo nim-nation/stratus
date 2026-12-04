@@ -7,8 +7,9 @@
 import std/[strutils, uri]
 import std/http/httpmsg
 import std/ioring
+import std/result
 import std/threadpool
-import stratus/dep
+import vessel
 import ./types
 
 type
@@ -75,6 +76,13 @@ proc respond*[T: IntoResponse](x: Exchange; v: T) =
 proc fail*(x: Exchange; f: Fault) =
   if x.answered: return
   x.respond(x.renderer(f))
+
+proc respond*[T: IntoResponse](x: Exchange; r: Result[T, Fault]) =
+  ## Interpret a Result at the HTTP boundary: Ok becomes a value, Err becomes
+  ## a Fault. The Exchange is the subject: the HTTP layer answers.
+  case r
+  of Ok(v): x.respond(v)
+  of Err(f): x.fail(f)
 
 proc isAnswered*(x: Exchange): bool =
   result = x.answered
@@ -145,6 +153,12 @@ proc get*(x: Exchange; p: Query[string]): string =
 
 proc get*(x: Exchange; p: Body): string =
   result = x.bodyText()
+
+proc get*(p: Path[int]; x: Exchange): int = x.get(p)
+proc get*(p: Path[string]; x: Exchange): string = x.get(p)
+proc get*(p: Query[int]; x: Exchange): int = x.get(p)
+proc get*(p: Query[string]; x: Exchange): string = x.get(p)
+proc get*(p: Body; x: Exchange): string = x.get(p)
 
 # --------------------------------------------------------------- the seam --
 

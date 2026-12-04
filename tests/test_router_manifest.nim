@@ -1,6 +1,6 @@
 import std/[syncio, assertions]
 import std/result
-import stratus/dep
+import vessel
 import stratus/http
 import ./harness
 

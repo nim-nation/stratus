@@ -3,19 +3,22 @@
 Backend para **Nimony 0.6.4**. Sin templates, sin SQL/DB, sin `async`/`await`.
 El documento de diseño es [docs/backend-design.md](docs/backend-design.md) (v0.2).
 
-Es **un solo paquete** (`stratus.nimble`). `dep`, `http` y `serve` son
-módulos con una frontera interna, no paquetes separados.
+Es **un solo paquete** (`stratus.nimble`). `http` y `serve` son módulos
+con una frontera interna; `stratus/dep` es un shim de compatibilidad sobre
+**`vessel`**, el paquete DI standalone.
 
 ## Estado
 
 | Capa | Estado | Qué hay |
 |---|---|---|
-| `stratus/dep` | ✅ M0 | `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `child`, `override`, `seal()` con ciclos y claves faltantes |
-| `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream/upgrade), `Fault` + `FaultRenderer`, `problemJson` (RFC 9457), `IntoResponse`, router con params, `mount`, manifest, renderer por subárbol |
+| `vessel` | ✅ M0 | DI standalone: `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `child`, `override`, `seal()` con ciclos y claves faltantes |
+| `stratus/dep` | ✅ | Shim de compatibilidad: reexporta `vessel`; se elimina en 1.0 |
+| `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream/upgrade), `Fault` + `FaultRenderer`, `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, renderer por subárbol |
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | Bloqueado por H1/H2 (ver abajo): 0.6.4 no permite componer closures passive genéricas |
 
-Tests: **183 checks unitarios** en 16 archivos + integración real con `curl`.
+Tests: **152 checks unitarios** en 14 archivos + integración real con `curl`.
+El DI tiene **54 checks** en `vessel/tests`.
 Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
 express, elysia y fastapi).
 
@@ -24,19 +27,38 @@ express, elysia y fastapi).
 ```
 stratus/
   stratus.nimble                   # un solo paquete
-  nimony.paths                     # src
+  nimony.paths                     # src + ../vessel/src
   src/stratus.nim                  # umbrella: import stratus
-  src/stratus/dep.nim              # DI, sin HTTP
+  src/stratus/dep.nim              # shim de compatibilidad -> vessel
   src/stratus/http.nim             # umbrella de la capa
   src/stratus/http/types.nim       # Headers, Response, Fault, IntoResponse
   src/stratus/http/exchange.nim    # Request, Exchange, extractores, costura
+  src/stratus/http/json.nim        # respondJson + respondJson(Result)
   src/stratus/http/router.nim      # Router, App, Sealed, dispatch
   src/stratus/serve.nim            # adapter a std/httpserver + runtime
   tests/  test_*.nim, integration.sh
   ci/     check_nif_closure.sh, check.sh
   examples/hello/main.nim
   docs/backend-design.md
+  docs/composition.md
+
+vessel/                            # paquete hermano: DI standalone
+  src/vessel.nim
+  tests/
 ```
+
+## Ecosistema
+
+```
+vessel (DI) -> stratus (HTTP + runtime)
+siphon (SQL) ---------------^
+tide (Result) --------------^ (app/handlers)
+breeze (policy) -> vessel + stratus + siphon + tide
+```
+
+`vessel` es una hoja sin HTTP. `stratus` depende de él. `siphon` sigue
+siendo una hoja. `tide` es una hoja de `std/result`. `breeze` es el único
+que conoce a los tres y usa tide para la composición de `Result`.
 
 ## Requisitos
 
@@ -46,6 +68,8 @@ Nimony 0.6.4 en el `PATH`:
 export PATH="$HOME/Scripts/nimony/bin:$PATH"
 nimony --version   # 0.6.4
 ```
+
+El paquete `vessel` vive en `../vessel`; `nimony.paths` lo resuelve.
 
 ## Quick start
 
@@ -59,7 +83,7 @@ curl -i localhost:8080/api/nope
 
 ```nim
 import std/syncio
-import stratus/dep
+import vessel
 import stratus/http
 import stratus/serve
 
@@ -82,9 +106,12 @@ except:
 
 ## API
 
-### DI
+### DI (vessel)
 
 ```nim
+import std/result
+import vessel
+
 let g = newGraph()
 let kClock = g.value(Singleton, "clock", makeClock())
 let kUsers = g.provide(Scoped, "users", proc (r: Resolver): Result[UserService, DepError] =
@@ -108,6 +135,22 @@ proc getUser(x: Exchange) {.passive.} =
 
 `Handler = proc (x: Exchange) {.passive, closure.}`. Devuelve `void`: la
 respuesta se escribe en el exchange. Es la consecuencia directa de H3.
+
+### Resultados en el borde
+
+El handler puede terminar con un `Result`; el `Exchange` interpreta el
+`Ok`/`Err`:
+
+```nim
+proc getUser(x: Exchange) {.passive.} =
+  x.respond(ok[int, Fault](42))
+
+proc miss(x: Exchange) {.passive.} =
+  x.respond(err[int, Fault](notFound("user")))
+```
+
+`respondJson(Result[T, Fault])` hace lo mismo con JSON. La política
+`DbError -> Fault` vive en Breeze, no acá.
 
 ### Fault
 
@@ -164,14 +207,16 @@ cd stratus
 ./tests/integration.sh     # compila el ejemplo, levanta el server, curl
 ```
 
-Los tests están granularizados por área: `test_dep_*` (provide, lifetimes,
-errors, seal), `test_headers`, `test_response`, `test_fault`,
-`test_into_response`, `test_exchange_*`, `test_router_*`, `test_seam` y
-`test_acceptance_router`. El harness es `tests/harness.nim`.
+Los tests de HTTP están granularizados por área: `test_headers`,
+`test_response`, `test_fault`, `test_into_response`, `test_result_response`,
+`test_exchange_*`, `test_router_*`, `test_seam` y `test_acceptance_router`.
+La guía de composición del stack vive en [docs/composition.md](docs/composition.md). El DI vive en
+`../vessel/tests`; `test_dep_compat` verifica que `stratus/dep` reexporta
+exactamente los mismos tipos de `vessel`. El harness es `tests/harness.nim`.
 
-- `check_nif_closure.sh`: compila un probe que solo importa `stratus/dep` y
-  lee el `--depfile` del compilador; falla si la clausura toca `http`/`serve`.
-  Es el invariante que sobrevive a tener un solo paquete.
+- `check_nif_closure.sh`: compila un probe que solo importa `stratus/dep`
+  (el shim sobre `vessel`) y lee el `--depfile` del compilador; falla si la
+  clausura toca `http`/`serve`, `siphon` o `breeze`.
 
 ## Desviaciones respecto de v0.2
 
@@ -181,8 +226,8 @@ errors, seal), `test_headers`, `test_response`, `test_fault`,
   envolviendo la respuesta porque el `Chain`/`Outcome` genérico es H1.
 - **`FaultRenderer`:** nimcall, no closure (H6). Un renderer con configuración
   puede ser un `ref object` con método `render` cuando haga falta.
-- **`LaneLocal`:** hoy se guarda en el root. El lane real necesita el
-  `isPoolWorker()` + `threadIdx` por scope (M3).
+- **`LaneLocal`:** eliminado del DI. Un lane será un scope de larga vida en
+  `stratus` cuando M3 lo necesite; el kernel no conoce threads.
 - **Deadlines:** se guardan en el `Exchange` y el listener aplica
   `requestMs`; no hay aún `earlier` por ruta.
 - **Upgrade:** responde 101; todavía no entrega los streams de
@@ -191,6 +236,7 @@ errors, seal), `test_headers`, `test_response`, `test_fault`,
 
 ## pnak.nif
 
-No hay lockfile porque no hay dependencias externas todavía: el monorepo usa
-`nimony.paths` para los paquetes locales. Cuando aparezca la primera
-dependencia externa, `pnak pin` genera `pnak.nif`; no se fabrica a mano.
+No hay lockfile porque no hay dependencias externas todavía: `vessel`,
+`stratus`, `siphon` y `breeze` usan `nimony.paths` para los paquetes
+locales. Cuando aparezca la primera dependencia externa, `pnak pin` genera
+`pnak.nif`; no se fabrica a mano.

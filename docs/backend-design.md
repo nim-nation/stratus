@@ -7,6 +7,11 @@
 **Lenguaje:** Nimony **0.6.4**, el que está en PATH (`~/Scripts/nimony`). Nada de Nim 2.
 **Estado:** spikes 1–6 corridos y decididos (§8). Tres supuestos de v0.1 no se sostienen; el diseño cambió en consecuencia.
 
+> **Nota de implementación:** el kernel de inyección descrito como
+> `stratus/dep` vive ahora en el paquete **`vessel`**. `stratus/dep` queda
+> como shim de compatibilidad. El diseño, las restricciones H1–H7 y las
+> reglas de dependencia no cambian.
+
 ---
 
 ## 0. Resumen de cambios respecto de v0.1
@@ -73,7 +78,7 @@ Rechazado de todos: el contexto mutable compartido (`req.locals`), el color asyn
 
 ## 3. Tesis
 
-Nombre: **stratus**. Módulos: `stratus/dep`, `stratus/http`, `stratus/serve`. `stratus/kit` queda **opcional** (M3), porque 0.6.4 no permite la abstracción genérica que lo justificaba.
+Nombre: **stratus**. Paquete `stratus` (módulos `stratus/http` y `stratus/serve`) sobre el paquete **`vessel`** (DI). `stratus/kit` queda **opcional** (M3), porque 0.6.4 no permite la abstracción genérica que lo justificaba.
 
 1. **El núcleo no sabe HTTP.** El DI compila sin red.
 2. **Todo lo que puede ser un valor, es un valor.** Request, Response, Fault. Handlers testeables sin socket.
@@ -96,7 +101,7 @@ Nombre: **stratus**. Módulos: `stratus/dep`, `stratus/http`, `stratus/serve`. `
 ## 4. Arquitectura
 
 `@
-stratus/dep    ← DI: Key[T], Provider, Scope, Resolver, Result. Sin HTTP.
+vessel         ← DI: Key[T], Provider, Scope, Resolver, Result. Sin HTTP.
 stratus/http   ← Exchange, Response, Fault, IntoResponse, extractors, router, composición.
 stratus/serve  ← initIoRing + initPool + accept loop + lanes + shutdown.
 (stratus/kit)  ← opcional, M3: solo si el plugin genera cadenas monomorfizadas.
@@ -104,14 +109,14 @@ stratus/serve  ← initIoRing + initPool + accept loop + lanes + shutdown.
 
 Cada capa es un paquete `.nimble` independiente. El bundle (si existe) está arriba de todo y nadie puede depender de él.
 
-### 4.1 `stratus/dep` — el kernel de inyección
+### 4.1 `vessel` — el kernel de inyección
 
 Sin cambios de forma respecto de v0.1. Cambia el almacenamiento.
 
 `@nim
 type
   Lifetime* = enum
-    Singleton, LaneLocal, Scoped, Transient
+    Singleton, Scoped, Transient
 
   Key*[T] = object
     idx: int         # privado ⇒ infalsificable: solo nace de provide()

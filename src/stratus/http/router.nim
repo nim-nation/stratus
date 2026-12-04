@@ -6,7 +6,7 @@
 
 import std/[result, strutils]
 import std/http/httpmsg
-import stratus/dep
+import vessel
 import ./types
 import ./exchange
 

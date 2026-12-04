@@ -9,7 +9,7 @@ import std/httpserver
 import std/http/httpmsg
 import std/ioring
 import std/threadpool
-import stratus/dep
+import vessel
 import stratus/http
 
 type

@@ -1,7 +1,8 @@
 #!/bin/sh
-# The layer boundary: compile a probe that imports only stratus/dep and read
-# the compiler's own dependency graph. If the closure reaches http or serve,
-# the "core knows no HTTP" invariant is broken.
+# The layer boundary: compile a probe that imports only stratus/dep (the
+# shim over vessel) and read the compiler's own dependency graph. If the
+# closure reaches http, serve, siphon or breeze, the "core knows no HTTP"
+# invariant is broken.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 nimony=${NIMONY:-nimony}
@@ -15,14 +16,14 @@ discard g.len
 EOF
 
 cd "$root"
-if ! "$nimony" c -p:"$root/src" --depfile:"$tmp/dep.nif" "$tmp/probe.nim" >/dev/null 2>&1; then
+if ! "$nimony" c -p:"$root/src" -p:"$root/../vessel/src" --depfile:"$tmp/dep.nif" "$tmp/probe.nim" >/dev/null 2>&1; then
   echo "nif-closure: FAIL (probe did not compile)"
   exit 1
 fi
 
-if grep -Eq 'stratus/(http|serve)(\.nim|/)|stratus\.nim' "$tmp/dep.nif"; then
-  echo "nif-closure: FAIL (dep reaches http/serve)"
-  grep -Eo '[^"]*stratus[^"]*' "$tmp/dep.nif" | sort -u
+if grep -Eq 'stratus/(http|serve)(\.nim|/)|stratus\.nim|siphon|breeze' "$tmp/dep.nif"; then
+  echo "nif-closure: FAIL (dep reaches http/serve/siphon/breeze)"
+  grep -Eo '[^"]*(stratus|siphon|breeze)[^"]*' "$tmp/dep.nif" | sort -u
   exit 1
 fi
 echo "nif-closure: ok"

@@ -1,6 +1,6 @@
 import std/[syncio, strutils]
 import std/http/httpmsg
-import stratus/dep
+import vessel
 import stratus/http
 import ./harness
 

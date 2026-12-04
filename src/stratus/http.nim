@@ -5,8 +5,10 @@
 
 import ./http/types
 import ./http/exchange
+import ./http/json
 import ./http/router
 
 export types
 export exchange
+export json
 export router
