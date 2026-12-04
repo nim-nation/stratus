@@ -413,6 +413,8 @@ test de regresión histórico.
 
 Estado: F0, M0, M1, M2 y M2.5 completos. Siguiente paso concreto: **M3** (azúcar de aridad) cuando H5 avance; el validador del grafo DI es independiente.
 
+Backlog de mejoras: [enhancements/roadmap.md](enhancements/roadmap.md).
+
 ---
 
 ## 10. Lo que NO se hace

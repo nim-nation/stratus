@@ -42,6 +42,8 @@ balancea mejor; el round-robin rompe localidad y afinidad de IO.
 4. **Batch accept**: drenar conexiones listas por iteración si el ring lo
    permite.
 5. Perfilar `reactorPoll`/`poolPollIo` y el costo de `submit` por conexión.
+6. **Hook de inicialización por worker** para logging/estado thread-local; ver
+   [observability.md](observability.md).
 
 ## Ganancia esperada
 

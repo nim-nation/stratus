@@ -18,6 +18,15 @@
 4. `HttpMsg` es move-only: la vista live no debe copiarlo, solo apuntar
    mientras la conexión vive (que es todo el dispatch).
 
+### Response
+
+5. En `emit`, los nombres conocidos (`Content-Type`, `Content-Length`, etc.)
+   pueden usar `addHeader` con su `TagId` en vez de `addOtherHeader`; hoy
+   se crea un nodo `xhdr` incluso para esos nombres.
+6. `text()`/`json()` crean un `seq[Header]` por respuesta. Evaluar un
+   almacenamiento inline o un builder reutilizable sin cambiar la API de
+   `Headers`.
+
 ## Ganancia esperada
 
 - 1–3% throughput, p99 −5–10% (estimado).
@@ -29,7 +38,8 @@
 - La vista live agrega un puntero; hay que garantizar que no sobreviva al
   dispatch.
 
-## Estado
+## Estado de implementación
 
-Parcial: preasignación y método lazy implementados. La vista TagId queda
-pendiente.
+Parcial: preasignación y método lazy implementados. La vista TagId de request,
+los TagId de response y el alloc por respuesta quedan pendientes. Ver
+[roadmap.md](roadmap.md).

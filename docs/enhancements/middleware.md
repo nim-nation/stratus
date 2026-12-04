@@ -128,9 +128,34 @@ Los tests de router bajo LLVM fallan por un bug preexistente del backend
 (no por este cambio): el CI usa C, que es el backend verde. El repro de H1 y
 la composición directa sí pasan en LLVM.
 
-## Pendiente
+## Pendientes conocidos
 
+El índice priorizado está en [roadmap.md](roadmap.md). La comparación con
+otros stacks está en [middleware-factories.md](middleware-factories.md).
+
+### Correctitud
+
+- **Middleware de app en 404 no matcheados.** La cadena se compone por ruta;
+  un path que no matchea va directo a `x.fail` y no pasa por el `around` ni
+  por `onResponse` de la app. Ver [roadmap.md](roadmap.md).
+- **Rutas duplicadas silenciosas.** `seal()` no valida `(método, path)`.
+- **Excepción sin 500.** `serveConn` atrapa y cierra; ver
+  [observability.md](observability.md).
+
+### API
+
+- **`RouteDef.render`**: `Router` y `App` lo tienen; una ruta suelta no.
+- **Helpers**: `responseHeader`, `requestId`, `cors`, `timing`.
 - Nombre de middleware en el manifest (tooling/tracing).
+
+### Performance
+
 - Trie para 100+ rutas.
 - `trimSlash` sin alloc en 404.
+- Headers por TagId y alloc de `seq[Header]` por respuesta; ver
+  [headers.md](headers.md) y [parser-serializer.md](parser-serializer.md).
+
+### Compilador
+
 - Azúcar de aridad (M3): sigue bloqueado por H5.
+- H7 sigue roto; H3 sigue exigiendo la costura `runStep`.

@@ -26,10 +26,18 @@ Medido (5 runs, stratus solo): text +0.6% / p99 −6.2%; users +1.7% / p99
 
 ## Pendiente
 
-1. **Trie** para 100+ rutas; hoy el scan lineal está bien para <50.
-2. **`trimSlash` sin alloc** en 404: precomputar prefijos normalizados en
+1. **Middleware de app en 404 no matcheados.** Hoy `dispatch` va directo a
+   `x.fail` y no ejecuta la cadena de app. Propuesta: componer una entrada
+   de router con el fallback y guardar cadenas por prefijo para que también
+   corra el middleware del `mount`.
+2. **Rutas duplicadas.** Validar `(método, path)` en `seal()` y fallar con
+   un error de router; no enterrarlo en `DepError.Failed`.
+3. **`RouteDef.render`.** Agregar renderer por ruta; hoy solo `Router` y
+   `App` lo tienen.
+4. **Trie** para 100+ rutas; hoy el scan lineal está bien para <50.
+5. **`trimSlash` sin alloc** en 404: precomputar prefijos normalizados en
    `seal()`.
-3. **Nombre de middleware en el manifest**: hoy el manifest lista rutas, no
+6. **Nombre de middleware en el manifest**: hoy el manifest lista rutas, no
    la cadena; útil para docs y tracing.
 
 ## Ganancia

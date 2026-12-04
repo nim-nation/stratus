@@ -21,6 +21,7 @@ Tests: **198 checks unitarios** en 17 archivos + integración real con `curl`.
 El DI tiene **54 checks** en `vessel/tests`.
 Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
 express, elysia y fastapi).
+Backlog priorizado en [docs/enhancements/roadmap.md](docs/enhancements/roadmap.md).
 
 ## Layout
 

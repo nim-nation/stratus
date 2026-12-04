@@ -105,7 +105,18 @@ de std como fallback y los tests de conformidad de std como red.
 
 ## Estado
 
-El coalescing de head+body ya está en 0.6.5. Stratus fue re-medido con 5
-runs y pool=4; ver la sección de resultados de `benchmarks/README.md`. El
-`HttpMsg` se sigue reusando por conexión. Quedan el fast path precomputado
-y la caché de `Date`; el parser plano sigue siendo opt-in y de riesgo alto.
+El coalescing de head+body ya está en 0.6.5. Stratus fue re-medido con la
+suite completa (3 runs, c=50) y una corrida stratus-only de 5 runs; ver
+`benchmarks/README.md`. El `HttpMsg` se sigue reusando por conexión.
+
+## Después de 0.6.5
+
+El cuello cambió: ya no son dos writes. Antes de optimizar de nuevo:
+
+1. Re-perfilar con `sample` sobre `/text` y `/users`; buscar
+   `requestOf`, `addOtherHeader`, `newSeq`, `formatDate`.
+2. Medir allocs por respuesta: `text()`/`json()` crean `seq[Header]`.
+3. Probar headers de response por TagId (ver [headers.md](headers.md)).
+4. Recién después evaluar fast path precomputado y caché de `Date`.
+
+Prioridades en [roadmap.md](roadmap.md).
