@@ -1,0 +1,14 @@
+#!/bin/sh
+# Every example must compile with the toolchain that runs the tests. This is
+# a compile-only check; the integration scripts exercise hello and inertia/app.
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+nimony=${NIMONY:-nimony}
+cd "$root"
+
+"$nimony" c -o:"$root/nimcache/check-hello" examples/hello/main.nim
+"$nimony" c -o:"$root/nimcache/check-inertia-hello" examples/inertia/hello/main.nim
+"$nimony" c -o:"$root/nimcache/check-inertia-styled" examples/inertia/styled/main.nim
+"$nimony" c -o:"$root/nimcache/check-http-features" examples/http-features/main.nim
+
+echo "examples: ok"

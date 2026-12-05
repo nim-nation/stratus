@@ -33,6 +33,12 @@ eqStr(x.header("X-Test"), "yes", "header exact")
 eqStr(x.header("missing"), "", "missing header")
 eqStr(x.bodyText(), "payload", "body")
 
+let tagged = newExchange(
+  Request(meth: "", methodTag: tag(mGet), path: "/", query: "",
+          headers: newSeq[Header](), body: "", peer: ""),
+  resolver(g), tags)
+eqStr(tagged.methodName(), "GET", "methodName from TagId")
+
 eqInt(x.get(Path[int](name: "id")), 7, "Path[int]")
 eqStr(x.get(Path[string](name: "id")), "7", "Path[string]")
 eqInt(x.get(Query[int](name: "a")), 1, "Query[int]")

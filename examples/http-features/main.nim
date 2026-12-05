@@ -1,0 +1,169 @@
+## HTTP feature tour: the pieces the Inertia examples do not exercise.
+##
+##   nimony c -o:bin/http-features examples/http-features/main.nim
+##   ./bin/http-features
+##
+##   curl -i localhost:18084/health
+##   curl -i localhost:18084/empty
+##   curl -i localhost:18084/stream
+##   curl -i localhost:18084/redirect
+##   curl -i localhost:18084/header
+##   curl -i localhost:18084/api/users/7
+##   curl -i localhost:18084/api/nope
+##   curl -i localhost:18084/internal/health
+##   curl -i -X PUT    localhost:18084/resources/7
+##   curl -i -X PATCH  localhost:18084/resources/7
+##   curl -i -X DELETE localhost:18084/resources/7
+##   curl -i localhost:18084/guarded?demo=1
+##   curl -i localhost:18084/guarded
+##
+## The startup log prints the sealed manifest. STRATUS_PORT changes the port;
+## STRATUS_BODY_LIMIT changes the 413 threshold (default 4096 here).
+
+import std/[syncio, streamio, envvars, strutils, logging]
+import std/paths as filepaths
+import stratus
+
+var logger = newConsoleLogger(fmtStr = verboseFmtStr)
+addHandler(logger)
+
+# A custom IntoResponse: the value knows its representation.
+type HealthDto = object
+  ok: bool
+
+proc intoResponse(h: HealthDto): Response =
+  let v = if h.ok: "true" else: "false"
+  json("{\"ok\":" & v & "}")
+
+# A custom FaultRenderer with configuration captured at seal time.
+func prefixed(prefix: string): FaultRenderer =
+  result = renderer(proc (x: Exchange; f: Fault): Response {.closure.} =
+    if f.kind == Internal:
+      result = text(prefix & titleOf(f), statusOf(f))
+    else:
+      result = text(prefix & titleOf(f) & ": " & detailOf(f), statusOf(f)))
+
+func withServerTag(): Middleware =
+  result = proc (next: Handler): Handler {.closure.} =
+    result = proc (x: Exchange) {.passive, closure.} =
+      next(x)
+      if x.isAnswered:
+        x.pending.setHeader("x-feature", "on")
+
+func withRouteTag(): Middleware =
+  result = proc (next: Handler): Handler {.closure.} =
+    result = proc (x: Exchange) {.passive, closure.} =
+      next(x)
+      if x.isAnswered:
+        x.pending.setHeader("x-route", "feature")
+
+func serverHeader(): ResponseFilter =
+  result = proc (r: var Response) {.closure.} =
+    r.setHeader("x-server", "http-features")
+
+proc requireDemo(x: Exchange) {.passive.} =
+  if x.queryParam("demo") != "1":
+    x.fail(unauthenticated("add ?demo=1"))
+
+proc health(x: Exchange) {.passive.} =
+  x.respond(HealthDto(ok: true))
+
+proc emptyH(x: Exchange) {.passive.} =
+  x.respond(empty(204))
+
+proc headerH(x: Exchange) {.passive.} =
+  x.respond(text("with a header").withHeader("X-With-Header", "yes"))
+
+proc redirectH(x: Exchange) {.passive.} =
+  x.respond(redirect("/health"))
+
+proc streamH(x: Exchange) {.passive.} =
+  try:
+    x.respond(stream(openReader(filepaths.path("README.md")), 200, "text/plain"))
+  except:
+    x.fail(notFound("README.md"))
+
+proc userH(x: Exchange) {.passive.} =
+  let id = x.pathInt("id")
+  if id <= 0:
+    x.fail(invalid("id", "must be positive"))
+  else:
+    x.respond(text("user " & $id))
+
+proc getResourceH(x: Exchange) {.passive.} =
+  x.respond(text("GET " & x.pathParam("id")))
+
+proc replaceH(x: Exchange) {.passive.} =
+  x.respond(text("PUT " & x.pathParam("id")))
+
+proc patchH(x: Exchange) {.passive.} =
+  x.respond(text("PATCH " & x.pathParam("id")))
+
+proc deleteH(x: Exchange) {.passive.} =
+  x.respond(text("DELETE " & x.pathParam("id")))
+
+proc guardedH(x: Exchange) {.passive.} =
+  x.respond(text("guarded ok"))
+
+proc boom(x: Exchange) {.passive.} =
+  x.fail(internal("feature demo: this string stays in the log"))
+
+let app = stratus(newGraph())
+  .around(withServerTag())
+  .onResponse(serverHeader())
+  .mount("/", routes()
+    .get("/health", health)
+    .get("/empty", emptyH)
+    .get("/header", headerH)
+    .get("/redirect", redirectH)
+    .get("/stream", streamH)
+    .get("/resources/:id").around(withRouteTag()).handle(getResourceH)
+    .put("/resources/:id", replaceH)
+    .patch("/resources/:id", patchH)
+    .delete("/resources/:id", deleteH)
+    .get("/guarded").before(requireDemo).handle(guardedH))
+  .mount("/api", routes()
+    .render(prefixed("api: "))
+    .get("/users/:id", userH)
+    .get("/boom", boom))
+  .mount("/internal", routes()
+    .render(faultText())
+    .get("/health", health))
+
+proc portFromEnv(): uint16 =
+  let s = getEnv("STRATUS_PORT")
+  if s.len == 0:
+    result = 18084'u16
+  else:
+    try:
+      result = uint16(parseInt(s))
+    except:
+      result = 18084'u16
+
+proc bodyLimitFromEnv(): int =
+  let s = getEnv("STRATUS_BODY_LIMIT")
+  if s.len == 0:
+    result = 4096
+  else:
+    try:
+      result = parseInt(s)
+    except:
+      result = 4096
+
+proc main() {.passive, raises.} =
+  let sealed = app.seal().need()
+  info("http-features on ", portFromEnv(), " with ", sealed.routeCount, " routes")
+  var man = sealed.manifest
+  var i = 0
+  while i < man.routes.len:
+    info(man.routes[i].meth, " ", man.routes[i].path)
+    inc i
+  var cfg = defaultConfig(portFromEnv())
+  cfg.bodyLimit = bodyLimitFromEnv()
+  cfg.poolSize = 2
+  run(sealed, cfg)
+
+try:
+  main()
+except:
+  echo "server failed"

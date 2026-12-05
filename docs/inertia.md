@@ -96,9 +96,72 @@ x.respondPage(page("Home"))
 ```
 
 Si un handler llama `respondPage(p)` sin el middleware, la respuesta es un
-500 con "adapter not bound": es un error de wiring, no una página vacía.
-Montá `inertiaMiddleware` primero (el más externo), así los `before` que
-responden páginas también ven el binding.
+500 genérico: es un error de wiring, no una página vacía. El texto
+"adapter not bound" queda como detalle interno para el log (cuando exista
+logging estructurado), no en el body. Montá `inertiaMiddleware` primero (el
+más externo), así los `before` que responden páginas también ven el binding.
+
+## Configuración del adapter
+
+```nim
+let ia = inertia(
+  version = "1",                 # X-Inertia-Version; "" apaga el 409
+  title = "Nimony × drift",      # <title> fallback
+  id = "app",                    # id del mount y del <script>
+  entry = "/src/views/app.tsx",  # módulo que sirve Vite
+  shared = sharedProps,          # props de todas las páginas
+  errorComponent = "Error")      # componente de la página de error
+```
+
+- `version = ""`: no hay handshake de versión; útil para tests, no para
+  assets con cache.
+- `errorComponent = ""`: apaga el puente de errores y deja el renderer del
+  subárbol (normalmente `problemJson`). Si la entry no resuelve `Error`, es
+  una alternativa; si la resuelve, no lo apagues.
+- `entry` lo escribe el shell; el servidor no sirve el módulo.
+- `title` solo se usa si la página no llama `withTitle()`.
+- `withRoot(root)` reemplaza el shell; `withShared(props)` reemplaza el set
+  compartido; `withErrorPage(name)` cambia el componente de error.
+
+### Shared props
+
+```nim
+let sharedProps = @[
+  shared("auth", proc (x: Exchange; b: JsonBuilder) {.closure.} =
+    b.put(%*{"user": currentUser(x)})),
+  sharedValue("app", "Nimony × drift")
+]
+```
+
+- `shared` recibe el `Exchange`: úsalo para auth, tenant o flags que cambian
+  por request.
+- `sharedValue` captura un valor constante en `seal()`.
+- Las shared se evalúan primero; una prop de página con el mismo nombre la
+  reemplaza.
+- No pongas datos de una sola página en shared: viajan en todas.
+
+## API de request
+
+```nim
+if isInertia(x):
+  let info = requestInfo(x)
+  # info.isInertia, info.version, info.component
+  # info.only, info.exceptData, info.reset, info.exceptOnce
+```
+
+- `isInertia(x)` es el check barato de `X-Inertia: true`.
+- `requestInfo(x)` decodifica todos los headers una vez; es lo que usa
+  `page.nim`. No inventes otra política de partial reload.
+- `currentUrl(x, override)` devuelve path + query, o el override de
+  `withUrl()`.
+- `addVary(r)` agrega `X-Inertia` sin duplicar tokens existentes.
+- `inertiaLocation(url, status = 409)` produce el 409 +
+  `X-Inertia-Location` para un full visit/external redirect.
+- `splitList(s)` es el parser de listas separadas por coma; está exportado
+  para tests y adapters.
+
+`X-Inertia-Reset` se decodifica en `RequestInfo.reset` pero **todavía no se
+aplica**: no prometas reset de scroll/infinite scroll.
 
 ## El page object
 
@@ -127,6 +190,23 @@ primera pintura, en una visita y en un partial reload.
 `props` incluye `errors` siempre: plano para la bolsa por defecto y anidado
 para las bolsas con nombre (`props.errors.login.password`), que es lo que
 lee `useForm().errors` con `errorBag`.
+
+## API de página de bajo nivel
+
+La forma normal es `page(...)` + builders + `x.respondPage(p)`. Las piezas
+exportadas para tests/tooling son:
+
+- `pageJson(ia, x, p, info)`: el page object como string.
+- `shellHtml(ia, x, p, body)`: el documento HTML con el page JSON embebido.
+- `pageResponse(ia, x, p, status = 200)`: `Response` puro; elige JSON/HTML.
+- `respondPage(x, ia, p, status = 200)`: la forma pura con el adapter.
+- `respondPage(x, p, status = 200)`: el terminal que lee el binding.
+- `addProp`/`addMatch`: inserción de bajo nivel cuando un builder no alcanza.
+- `PropMode`/`PropFlag`: la regla de inclusión y las flags de merge.
+- `propIndex(p, name)`: índice de una prop de página, `-1` si no está.
+
+No uses estas formas para saltearte el binding o el middleware: el handler
+normal no recibe el adapter.
 
 ## Props
 
@@ -223,6 +303,10 @@ x.fail(internal("demo: an intentional fault"))
 # 500, component Error, message Internal Server Error, sin prop detail
 ```
 
+La misma regla vale fuera de Inertia: `problemJson()` y `faultText()` omiten
+el `detail` de un `Internal`. `detailOf(internal(...))` es para el log, nunca
+para el body.
+
 La página se puede forzar con un status propio:
 
 ```nim
@@ -315,8 +399,9 @@ export NIMONY=$HOME/Development/projects/nimony-src/bin/nimony
 ```
 
 El integration prueba: primera pintura HTML, visita JSON, 409 de versión,
-partial reload, deferred, path params, errores de validación, 303 y páginas de
-error (404 de ruta y de handler, 403, 500 sin detalle, HTML y JSON).
+partial reload, deferred, path params, errores de validación, 303, páginas de
+error (404 de ruta y de handler, 403, 500 sin detalle, HTML y JSON) y el 413
+de body limit, que sigue siendo `problem+json` aunque la visita sea Inertia.
 
 ## Limitaciones conocidas
 

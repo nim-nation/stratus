@@ -35,6 +35,16 @@ proc entryFromEnv(): string =
   else:
     result = s
 
+proc bodyLimitFromEnv(): int =
+  let s = getEnv("STRATUS_BODY_LIMIT")
+  if s.len == 0:
+    result = 1024 * 1024
+  else:
+    try:
+      result = parseInt(s)
+    except:
+      result = 1024 * 1024
+
 proc home(x: Exchange) {.passive.} =
   demoHome(x, "A Nimony server, a Solid client, one page object.", "")
 
@@ -52,7 +62,9 @@ let app = stratus(newGraph())
 proc main() {.passive, raises.} =
   info("inertia app on ", portFromEnv())
   info("entry ", entryFromEnv())
-  run(app, defaultConfig(portFromEnv()))
+  var cfg = defaultConfig(portFromEnv())
+  cfg.bodyLimit = bodyLimitFromEnv()
+  run(app, cfg)
 
 try:
   main()

@@ -53,6 +53,11 @@ curl -i -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:8080/boom
 # no "detail" prop
 ```
 
+The same rule applies outside Inertia: `problemJson()` and `faultText()` omit
+the `detail` field for an `Internal` fault, so an API subtree never echoes
+`$e` or the string passed to `internal(...)`. `detailOf(internal(...))`
+remains the raw value for logs and tests.
+
 ## The contract
 
 Inertia's client decides how to process a response with one check:
@@ -226,8 +231,9 @@ This determines what "500" means in practice.
 - **There is no raise hook or `getCurrentException`.** Nimony has `ref`
   exception types with fields (`{.raises: ref ParseError.}`), so a value can
   carry a message, but there is no runtime-captured exception object and no
-  automatic trace. Handlers are `{.passive.}`, so a `ref` exception cannot
-  reach `answer` from a handler anyway.
+  automatic trace. `answer` still has a `ref`-exception arm as a defensive
+  guard for errors raised outside a plain handler (middleware, runtime
+  helpers); the normal handler path is explicit faults and `ErrorCode`.
 
 Consequences: the 500 page is for explicit faults and caught `ErrorCode`s; it
 does not turn an arbitrary defect into a page. `serveConn` still only keeps
@@ -249,7 +255,8 @@ The response is for the user; the context is for the operator.
 
 - `status` and a safe `message` (`"Internal Server Error"`, not `$e`).
 - `requestId` (opaque; also returned as `X-Request-Id`).
-- `detail` only for statuses below 500, and never for `Internal`.
+- `detail` only for statuses below 500, and never for `Internal`. This is
+  already true of `problemJson`, `faultText` and the Inertia page.
 - No file paths, SQL, environment values, stack frames, or enum names.
 
 **Log** (structured, one line per error)
@@ -270,8 +277,9 @@ The response is for the user; the context is for the operator.
 - Log in `answer`'s catch or in `serveConn`. Do **not** use an `onResponse`
   middleware: a raised error unwinds past `next(x)`, so post-processing
   never sees the 500.
-- A `debug` flag (default false) may include the trace in the page on
-  loopback; log it regardless. Never default-on in production.
+- Do **not** add a debug flag that puts the trace in the page. The trace is
+  for the log, always; a local-only exception is too easy to enable by
+  accident and would break the contract above.
 - A real trace needs a raise-time hook (toolchain exception object or a C
   `execinfo` shim) and symbols; do not block the error page on it.
 
@@ -294,7 +302,8 @@ Unit (`tests/test_inertia_errors.nim`, plus the page/middleware tests):
 - 403 page with its own detail.
 - Explicit 500: `status 500`, component `Error`, no `detail`, no fault text.
 - Full-page 404: `text/html`, shell with `data-page`, `Error` embedded.
-- API subtree with `.render(problemJson())`: still `application/problem+json`.
+- API subtree with `.render(problemJson())`: still `application/problem+json`;
+  a 500 there omits `detail` and never contains `$e`.
 - Stale version: 409 + `X-Inertia-Location`, no page.
 - `errorComponent = ""`: the bridge is off and faults stay `problem+json`.
 - `respondPage(..., status = 404)`: JSON and HTML keep the status.
@@ -315,7 +324,8 @@ Browser acceptance:
 1. `requestId` on `Exchange`, sanitized and echoed in `emit`.
 2. Structured 500 logging in `answer`/`serveConn`, with the toolchain
    limitation reported honestly (`trace: "unavailable: C backend"`).
-3. A `debug` flag on the adapter or the server, default false.
+3. A `debug` flag on the adapter or the server, default false, for verbose
+   logging only; it must not put the trace in the page.
 4. If the toolchain grows a raise-time hook, put the trace in the log, never
    in the page.
 

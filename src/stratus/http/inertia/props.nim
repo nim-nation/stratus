@@ -16,12 +16,15 @@ import jot
 
 type
   PropMode* = enum
+    ## The inclusion rule. page.nim applies it; the builders below set it.
     pmPut       ## full loads, and partial loads that ask for it
-    pmAlways    ## every load, even a partial one
-    pmOptional  ## only when a partial load asks for it
+    pmAlways    ## every load, even a partial one (except still wins)
+    pmOptional  ## only when a partial load explicitly asks for it
     pmDeferred  ## only when asked; announced in deferredProps otherwise
 
   PropFlag* = enum
+    ## Client-side merge metadata. A flag never changes inclusion by itself;
+    ## it tells the client how to combine this prop with the previous one.
     pfMerge
     pfPrepend
     pfDeepMerge
@@ -73,12 +76,15 @@ proc page*(component: string): Page =
 
 proc addProp*(p: Page; name: string; mode: PropMode; flags: PropFlags;
               write: PropWriter; group = "default"; expiresAt = 0): Page =
-  ## The one insertion point. Every builder below funnels through it.
+  ## The one insertion point. Every builder below funnels through it; use it
+  ## directly only for a custom mode/flag combination.
   p.props.add Prop(name: name, mode: mode, flags: flags, group: group,
                    expiresAt: expiresAt, write: write)
   result = p
 
 proc addMatch*(p: Page; prop, field: string): Page =
+  ## Attach the key field used by matchPropsOn for a merged array. Empty
+  ## field is ignored (plain append instead of an upsert).
   if field.len > 0:
     p.matches.add MatchEntry(prop: prop, field: field)
   result = p
@@ -196,7 +202,8 @@ proc withUrl*(p: Page; url: string): Page =
   result = p
 
 proc propIndex*(p: Page; name: string): int =
-  ## -1 when absent. Page props shadow shared props of the same name.
+  ## -1 when absent. Page props shadow shared props of the same name. Use it
+  ## in tests/tooling; renderProps() is the only production caller.
   result = -1
   var i = 0
   while i < p.props.len:

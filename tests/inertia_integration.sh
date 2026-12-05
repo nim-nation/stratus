@@ -14,7 +14,7 @@ rm -f "$bin"
 "$nimony" c -o:"$bin" examples/inertia/app/main.nim
 [ -x "$bin" ] || { echo "inertia integration: FAIL (no binary)"; exit 1; }
 
-STRATUS_PORT=$port "$bin" > "${TMPDIR:-/tmp}/inertia-it.log" 2>&1 &
+STRATUS_PORT=$port STRATUS_BODY_LIMIT=64 "$bin" > "${TMPDIR:-/tmp}/inertia-it.log" 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null || true' EXIT INT TERM
 sleep 1
@@ -116,5 +116,17 @@ body=$(visit "$base/nope")
 echo "$body" | grep -q '"component":"Error"' || fail "visit 404 component"
 echo "$body" | grep -q '"status":404' || fail "visit 404 status"
 
-rm -f "$root/nimcache/inertia-it.html" "$root/nimcache/inertia-it.json" "$root/nimcache/inertia-it-500.json" "$root/nimcache/inertia-it-nope.html"
+# 11. A body over Config.bodyLimit is a 413 before dispatch, so it stays
+# problem+json even for an Inertia visit (no X-Inertia page).
+headers=$(curl -sS -D - -o "$root/nimcache/inertia-it-413.json" --max-time 3 \
+  -X POST -H 'Content-Type: application/json' \
+  -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
+  --data-binary '{"pad":"this body is deliberately longer than the sixty four byte limit"}' \
+  "$base/subscribe")
+echo "$headers" | tr -d '\r' | grep -q '^HTTP/1.1 413' || fail "413 status"
+echo "$headers" | tr -d '\r' | grep -qi '^content-type: application/problem+json' || fail "413 problem type"
+echo "$headers" | tr -d '\r' | grep -qi '^x-inertia:' && fail "413 must not be an inertia page"
+grep -q '"title":"Payload Too Large"' "$root/nimcache/inertia-it-413.json" || fail "413 body"
+
+rm -f "$root/nimcache/inertia-it.html" "$root/nimcache/inertia-it.json" "$root/nimcache/inertia-it-500.json" "$root/nimcache/inertia-it-nope.html" "$root/nimcache/inertia-it-413.json"
 echo "inertia integration: ok"

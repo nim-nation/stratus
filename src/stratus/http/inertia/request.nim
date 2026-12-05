@@ -10,17 +10,19 @@ import ../types
 
 type
   RequestInfo* = object
-    ## What the client asked for, decoded once per response.
+    ## What the client asked for, decoded once per response. Treat it as
+    ## read-only: page.nim owns the inclusion policy.
     isInertia*: bool
     version*: string
     component*: string
-    only*: seq[string]
-    exceptData*: seq[string]
-    reset*: seq[string]
-    exceptOnce*: seq[string]
+    only*: seq[string]        ## X-Inertia-Partial-Data
+    exceptData*: seq[string]  ## X-Inertia-Partial-Except
+    reset*: seq[string]       ## decoded, not applied yet
+    exceptOnce*: seq[string]  ## X-Inertia-Except-Once-Props
 
 proc splitList*(s: string): seq[string] =
-  ## Comma-separated header value, trimmed, empty entries dropped.
+  ## Comma-separated header value, trimmed, empty entries dropped. Exported
+  ## for tests and for adapters that read another comma-separated header.
   result = @[]
   if s.len == 0:
     return
@@ -49,6 +51,7 @@ proc requestInfo*(x: Exchange): RequestInfo =
 
 proc currentUrl*(x: Exchange; override = ""): string =
   ## The page URL Inertia records in history: path plus the query string.
+  ## An explicit withUrl() wins over the request.
   if override.len > 0:
     result = override
   elif x.req.query.len > 0:

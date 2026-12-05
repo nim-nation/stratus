@@ -20,9 +20,30 @@ let j = json("{\"ok\":true}", 201)
 eqInt(j.status, 201, "json status")
 eqStr(j.headers.get("content-type"), "application/json; charset=utf-8", "json content type")
 
-# withHeader
+# withHeader appends; setHeader replaces.
 let w = text("x").withHeader("X-Test", "1")
 eqStr(w.headers.get("x-test"), "1", "withHeader")
+let w2 = text("x").withHeader("Content-Type", "text/custom")
+eqInt(w2.headers.len, 2, "withHeader appends a duplicate")
+eqStr(w2.headers.get("content-type"), "text/plain; charset=utf-8", "withHeader keeps the first")
+var w3 = text("x")
+w3.setHeader("Content-Type", "text/custom")
+eqStr(w3.headers.get("content-type"), "text/custom", "setHeader replaces")
+eqInt(w3.headers.len, 1, "setHeader did not append")
+
+# empty can carry another no-body status.
+let notModified = empty(304)
+eqInt(notModified.status, 304, "empty 304 status")
+check(notModified.body == bkEmpty, "empty 304 body kind")
+
+# redirect is a value: status + Location, no body.
+let go = redirect("/login")
+eqInt(go.status, 303, "redirect status")
+eqStr(go.headers.get("location"), "/login", "redirect location")
+check(go.body == bkEmpty, "redirect has no body")
+let external = redirect("https://example.com", 302)
+eqInt(external.status, 302, "redirect custom status")
+eqStr(external.headers.get("location"), "https://example.com", "redirect custom location")
 
 # upgrade
 let u = upgrade("websocket")

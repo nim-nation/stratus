@@ -7,6 +7,13 @@
 **Lenguaje:** Nimony **0.6.5**, el que está en PATH (`~/Scripts/nimony`). Nada de Nim 2.
 **Estado:** spikes 1–6 corridos y decididos (§8). Revalidado contra 0.6.5: H1/H2/H6 quedaron resueltos; H3/H5 siguen vigentes. El middleware around y `onResponse` ya están en `stratus/http`.
 
+> **Vigencia:** este documento es el plan de diseño v0.3 y conserva snippets
+> históricos. La API vigente y los ejemplos de uso están en
+> [../README.md](../README.md) y [http-reference.md](http-reference.md).
+> Si un snippet difiere del código, manda el código. En particular, el
+> `FaultRenderer` recibe el `Exchange`, `run` recibe `(sealed, cfg)` y
+> `Body.limit` todavía no se aplica.
+
 > **Nota de implementación:** el kernel de inyección vive en el paquete
 > **`vessel`**; `stratus/dep` fue eliminado. El diseño, las restricciones
 > H1–H7 y las reglas de dependencia no cambian.
@@ -232,7 +239,10 @@ proc getUser(x: Exchange) {.passive.} =
 
 - **`Handler` devuelve void.** Es consecuencia de H3: `delay` no puede capturar un valor de retorno. El `Response` sigue siendo un valor; se produce **dentro** del handler.
 - `FromRequest` con `typedesc[Self]` **se mantiene** (spike 5 ✅). En M1 el primitivo es `x.get(Path[int]("id"))`; el azúcar multi-parámetro llega en M3.
-- `Body[T]` exige límite explícito.
+- `Body.limit` está reservado y **hoy no se aplica**: el límite efectivo es
+  `Config.bodyLimit`, que se aplica en `serve.nim` antes del dispatch. Un
+  límite por ruta necesita un extractor que devuelva `Result`, no un getter
+  con efectos; ver [http-reference.md](http-reference.md).
 - `Header[T]` usa `TagId`: los nombres se registran en `seal()` (tope 511 → error de arranque); en request es comparación de enteros.
 
 #### Router y mount
@@ -264,6 +274,10 @@ type
 ### 4.4 `stratus/serve`
 
 `@nim
+# Diseño original. Las firmas vigentes son:
+#   requestOf(conn, tags, cfg.bodyLimit)
+#   answer(sealed, x)
+#   emit(x, conn, res)
 proc serveConn(c: sink HttpConnection) {.passive.} =
   var conn = c
   try:
@@ -298,7 +312,9 @@ proc main() {.passive, raises.} =
 `@nim
 type Handler* = proc (x: Exchange) {.passive, closure.}
 
-proc runStep(h: Handler; x: Exchange) {.passive.} = h(x)
+proc runStep(h: Handler; x: Exchange) {.passive.} =
+  h(x)
+  submit(x.resume)   # despierta al lane que hizo suspend()
 
 proc call*(h: Handler; x: Exchange) {.passive.} =
   x.resume = delay()
@@ -426,7 +442,8 @@ Backlog de mejoras: [enhancements/roadmap.md](enhancements/roadmap.md).
 - Sin DSL de macros → plugins, y solo donde quitan boilerplate real.
 - Sin re-implementar framing HTTP → `std/httpserver` ya paga esos bugs.
 - Sin `async`/`await`/`Future` → `.passive` + `delay`/`suspend`.
-- Sin `Body` ilimitado → límite explícito siempre.
+- Sin body ilimitado: `Config.bodyLimit` es el límite efectivo; `Body.limit`
+  todavía no se aplica.
 - Sin paquete de vocabulario propio.
 - Sin ramas por estilo de despliegue en el kernel.
 - Sin promesa de cero coste.

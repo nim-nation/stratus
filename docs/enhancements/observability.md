@@ -45,41 +45,33 @@ Una de estas, en orden de preferencia:
 
 ### Estado
 
-`serveConn` atrapa todo y descarta:
+El guard ya está en `answer(sealed, x)` (`router.nim`): envuelve el dispatch,
+atrapa `ErrorCode` y una excepción `ref` catchable, y responde 500. `serveConn`
+solo conserva los errores de conexión:
 
 ```nim
-try:
-  while conn.next():
-    ...
-    sealed.dispatch(x)
-    emit(x, conn, res)
-except:
-  discard
-```
-
-Un handler/middleware que lanza no produce respuesta: la conexión se cierra.
-
-### Propuesta
-
-Envolver el dispatch:
-
-```nim
-try:
-  sealed.dispatch(x)
-except:
-  x.fail(internal("unhandled"))
+answer(sealed, x)
 emit(x, conn, res)
 ```
 
-Y loguear el trace con el mecanismo de logging elegido. Cuidado con no emitir
-dos respuestas si ya se había empezado a escribir; el `try` debe cubrir el
-dispatch, no el `emit` ya iniciado.
+El 500 no expone el `$e`: `problemJson`, `faultText` e Inertia ocultan el
+detalle de `Internal`. El catch es defensivo: el `Handler` público es
+no-raising, así que no se puede ejercer con un handler normal; el test
+cubre el camino de `x.fail(internal(...))` y el renderer seguro.
+
+### Propuesta
+
+Los tests del renderer seguro ya están (`test_fault` y
+`test_inertia_errors`). Falta, si el toolchain permite un handler `raises`,
+el test del catch. Cuando exista un logger por worker, loguear el código del
+error. Cuidado con no emitir dos respuestas si ya se había empezado a
+escribir; el `try` cubre el dispatch, no el `emit` ya iniciado.
 
 ### Aceptación
 
-- Un handler que lanza responde 500.
+- Un handler que lanza responde 500 (cuando el toolchain lo permita).
 - El proceso y el pool siguen vivos.
-- El test existe y corre en CI.
+- El renderer seguro de 500 tiene test y corre en CI.
 
 ## Request ID y tracing
 

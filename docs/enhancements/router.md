@@ -38,15 +38,9 @@ Medido (5 runs, stratus solo): text +0.6% / p99 −6.2%; users +1.7% / p99
 
 ## Pendiente
 
-1. **Middleware de app en 404 no matcheados.** Hoy `dispatch` va directo a
-   `x.fail` y no ejecuta la cadena de app. Propuesta: componer una entrada
-   de router con el fallback y guardar cadenas por prefijo para que también
-   corra el middleware del `mount`.
-2. **Rutas duplicadas.** Validar `(método, path)` en `seal()` y fallar con
-   un error de router; no enterrarlo en `DepError.Failed`.
-3. **`RouteDef.render`.** Agregar renderer por ruta; hoy solo `Router` y
+1. **`RouteDef.render`.** Agregar renderer por ruta; hoy solo `Router` y
    `App` lo tienen.
-4. **Nombre de middleware en el manifest**: hoy el manifest lista rutas, no
+2. **Nombre de middleware en el manifest**: hoy el manifest lista rutas, no
    la cadena; útil para docs y tracing.
 
 ## Ganancia
@@ -60,4 +54,6 @@ Medido (5 runs, stratus solo): text +0.6% / p99 −6.2%; users +1.7% / p99
 Middleware around, `onResponse` y middleware por ruta implementados y
 testeados. El 404 no matcheado pasa por la cadena del subárbol, `seal()`
 valida duplicados, los prefijos de fallback se normalizan una sola vez y el
-dispatch usa trie.
+dispatch usa trie. El middleware de app en 404 y las rutas duplicadas ya
+están resueltos; quedan `RouteDef.render` y el nombre de middleware en el
+manifest.

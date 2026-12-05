@@ -106,10 +106,15 @@ proc inertia*(version = ""; title = ""; id = "app";
               entry = "/src/views/app.tsx";
               shared: seq[SharedProp] = @[];
               errorComponent = "Error"): Inertia =
-  ## Build the adapter. version is the asset version the client echoes back
-  ## in X-Inertia-Version; leave it empty to disable the 409 handshake.
-  ## errorComponent is the page a fault renders as; leave it empty when the
-  ## entry cannot resolve that component.
+  ## Build the adapter.
+  ## - version: the asset version the client echoes in X-Inertia-Version.
+  ##   Empty disables the 409 handshake (fine for tests, not for assets).
+  ## - title: the HTML <title> fallback when a page has no withTitle().
+  ## - id: the mount element id used by the shell and the client.
+  ## - entry: the module Vite serves; the server only writes the tag.
+  ## - shared: props every page carries (auth, app name, ...).
+  ## - errorComponent: the component a fault renders as. Empty disables the
+  ##   Inertia error-page bridge and leaves the subtree renderer in charge.
   ## The default shell is defaultRoot(); replace it with withRoot().
   result = Inertia(version: version, title: title, id: id, entry: entry,
                    root: defaultRoot(), shared: shared,
@@ -122,7 +127,8 @@ proc withRoot*(ia: Inertia; root: RootTemplate): Inertia =
   result = ia
 
 proc withShared*(ia: Inertia; shared: seq[SharedProp]): Inertia =
-  ## Replace the shared-prop set. Kept separate so inertia() stays one call.
+  ## Replace (not append) the shared-prop set. Kept separate so inertia()
+  ## stays one call; use it when the shared set is built conditionally.
   ia.shared = shared
   result = ia
 
@@ -138,7 +144,8 @@ proc shared*(name: string; write: SharedWriter): SharedProp =
   result = SharedProp(name: name, write: write)
 
 template sharedValue*(name: string; value: untyped): SharedProp =
-  ## A constant shared prop, captured once.
+  ## A constant shared prop, captured once at seal. Use shared() when the
+  ## value depends on the request; use this for app name/version constants.
   block:
     let v = value
     SharedProp(name: name,

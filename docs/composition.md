@@ -78,12 +78,16 @@ func withServerTag(): Middleware =
 - `x.respond(Result[T, Fault])`: respuesta no JSON.
 - `x.respond(value)`: respuesta directa sin `Result`.
 - `x.respondPage(p)`: la página lee el adapter que `inertiaMiddleware` bindeó
-  en el scope de la request. `x.respondPage(ia, p)` es la forma pura para
+  en el scope de la request. `respondPage(x, ia, p)` es la forma pura para
   tests. Un fault bajo el middleware se renderiza como la página `Error` con
   el status real.
 - `x.fail(f)`: el `FaultRenderer` montado recibe la request
   (`render(x, f)`); `problemJson` la ignora. Un `.render(...)` explícito de
-  un subárbol no se pisa desde un middleware de fallback.
+  un subárbol no se pisa desde un middleware de fallback. Los renderers por
+  defecto ocultan el `detail` de un 500.
+- `x.get(Body())`: el body ya fue leído con `Config.bodyLimit`; `Body.limit`
+  todavía no se aplica. Si necesitás un límite por ruta, esperá el extractor
+  que devuelve `Result`.
 
 ## Dónde vive cada cosa
 

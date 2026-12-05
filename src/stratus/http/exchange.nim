@@ -1,7 +1,7 @@
 ## stratus/http/exchange — the request/response exchange.
 ##
 ## No socket here: a Request is a value, so a handler can be driven in a test
-## by building one. The HTTP adapter (server.nim) is the only place that
+## by building one. The HTTP adapter (serve.nim) is the only place that
 ## touches std/httpserver.
 
 import std/[strutils, uri]
@@ -21,7 +21,11 @@ type
     headers*: Headers
     body*: string
     peer*: string
+      ## Remote address. Not populated by serve.nim yet; reserved for
+      ## logging and access control.
     tooLarge*: bool
+      ## Set by the server when the body exceeded Config.bodyLimit. The
+      ## handler normally never sees this: serve.nim answers 413 first.
 
   Handler* = proc (x: Exchange) {.passive, closure.}
     ## The only callable shape the kernel stores. Void, because delay() cannot
@@ -50,6 +54,11 @@ type
     name*: string
   Body* = object
     limit*: int
+      ## Reserved for a future per-extractor limit. It is NOT enforced by
+      ## get(x, Body) today: the server reads with Config.bodyLimit, so an
+      ## oversized body becomes a 413 before the handler runs. Enforcing a
+      ## smaller route-level limit needs a Result-returning extractor, not
+      ## a getter with a side effect.
 
 # --------------------------------------------------------------- faults --
 
@@ -92,22 +101,39 @@ proc field(name, value: string): string =
 proc numField(name: string; n: int): string =
   result = q(name) & ":" & $n
 
+proc responseDetail(f: Fault): string =
+  ## The detail that is safe to put in a response. detailOf() is the raw
+  ## value for logs and tests; an Internal fault carries a trace that must
+  ## never reach a client.
+  case f.kind
+  of Internal: ""
+  else: detailOf(f)
+
 func problemJson*(): FaultRenderer =
   ## RFC 9457. The default for an API subtree, and replaceable: nothing in
-  ## the kernel knows this format.
+  ## the kernel knows this format. An Internal fault omits detail: the trace
+  ## is for the log, not the client.
   result = renderer(proc (x: Exchange; f: Fault): Response {.closure.} =
     let status = statusOf(f)
-    let body = "{" & field("type", "about:blank") & "," &
+    let detail = responseDetail(f)
+    var body = "{" & field("type", "about:blank") & "," &
                field("title", titleOf(f)) & "," &
-               numField("status", status) & "," &
-               field("detail", detailOf(f)) & "}"
+               numField("status", status)
+    if detail.len > 0:
+      body.add("," & field("detail", detail))
+    body.add("}")
     result = json(body, status)
     result.setHeader("Content-Type", "application/problem+json"))
 
 func faultText*(): FaultRenderer =
   ## The same Fault, another representation. Used by /internal in the example.
+  ## Like problemJson, it drops the detail of an Internal fault.
   result = renderer(proc (x: Exchange; f: Fault): Response {.closure.} =
-    result = text(titleOf(f) & ": " & detailOf(f), statusOf(f)))
+    let detail = responseDetail(f)
+    if detail.len > 0:
+      result = text(titleOf(f) & ": " & detail, statusOf(f))
+    else:
+      result = text(titleOf(f), statusOf(f)))
 
 proc newExchange*(req: Request; scope: Resolver; tags: HttpTags;
                   deadline: Deadline = never; lane = -1): Exchange =
@@ -201,6 +227,8 @@ proc queryParam*(x: Exchange; name: string): string =
   result = ""
 
 proc bodyText*(x: Exchange): string =
+  ## The request body as text. The server already enforced Config.bodyLimit
+  ## while reading it; Body.limit is not applied here (see the field note).
   result = x.req.body
 
 # ------------------------------------------------------------- extractors --

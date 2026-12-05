@@ -16,8 +16,9 @@ en [middleware-factories.md](middleware-factories.md).
 |---|---|---|---|
 | **P0** | Middleware de app no ve los 404 no matcheados | [middleware.md](middleware.md), [router.md](router.md) | Hecho |
 | **P0** | Rutas duplicadas silenciosas | [router.md](router.md) | Hecho |
-| **P0** | Una excepción cierra sin 500 | [observability.md](observability.md) | Guard hecho; test pendiente |
+| **P0** | Una excepción cierra sin 500 | [observability.md](observability.md) | Guard defensivo hecho; Handler no puede raise |
 | **P1** | `RouteDef.render` | [router.md](router.md) | Pendiente |
+| **P1** | Límite por extractor (`Body.limit`) | [http-reference.md](../http-reference.md) | Pendiente; necesita API `Result` |
 | **P1** | Helpers de middleware (`requestId`, `responseHeader`, CORS, timing) | [middleware.md](middleware.md) | Pendiente |
 | **P2** | Logging por request desde workers | [observability.md](observability.md) | Pendiente |
 | **P3** | Re-perfilar y atacar headers/alloc | [parser-serializer.md](parser-serializer.md), [headers.md](headers.md) | Pendiente |
@@ -70,9 +71,10 @@ mensaje. También validar nombres de `:param` repetidos en una ruta.
 
 ### 3. Excepción sin 500
 
-**Parcial (2026-12-04).** `answer()` envuelve `dispatch` y responde 500. Falta
-el test: `Handler` es no-raising por tipo, así que un handler no puede lanzar
-un error catchable; el guard cubre errores de runtime no tipados.
+**Parcial (2026-12-04).** `answer()` envuelve `dispatch` y responde 500. El
+guard es defensivo: `Handler` es no-raising por tipo, así que un handler
+normal no puede lanzar un error catchable. Cubre errores de runtime no
+tipados/futuros; no hay test ejercitable desde el tipo público actual.
 
 **Evidencia.** `serveConn` atrapa todo con `except: discard` y cierra. Un
 handler que lanza no produce respuesta.
@@ -85,7 +87,22 @@ pool.
 
 ## P1 — API
 
-### 4. `RouteDef.render`
+### 4. Límite por extractor (`Body.limit`)
+
+`Body.limit` está reservado y **no se aplica**. Hoy el único límite real es
+`Config.bodyLimit`, que `serve.nim` aplica antes del dispatch (413). Para un
+límite por ruta hace falta una API que pueda fallar:
+
+```nim
+proc bodyLimited*(x: Exchange; limit: int): Result[string, Fault]
+```
+
+No lo implementes como efecto lateral dentro de `get(x, Body)`: rompe la
+lectura value-first y el handler no puede distinguir "body vacío" de "límite
+excedido". Aceptación: un límite menor que `Config.bodyLimit` responde 413
+sin ejecutar el handler, y el test cubre ambos límites.
+
+### 5. `RouteDef.render`
 
 `Router.render` y `App.render` existen; `RouteDef` no. Agregar
 `renderer` a `RouteDef` y un parámetro a `addRoute`.
@@ -95,7 +112,7 @@ routes()
   .get("/admin").render(problemJson()).handle(admin)
 ```
 
-### 5. Helpers de middleware
+### 6. Helpers de middleware
 
 La fábrica es correcta pero verbosa. Agregar helpers puros:
 

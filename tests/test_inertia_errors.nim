@@ -34,6 +34,9 @@ proc broken(x: Exchange) {.passive.} =
 proc apiBoom(x: Exchange) {.passive.} =
   x.fail(notFound("api thing"))
 
+proc apiInternal(x: Exchange) {.passive.} =
+  x.fail(internal("api secret trace"))
+
 let app = stratus(g)
   .around(inertiaMiddleware(ia))
   .mount("/", routes()
@@ -43,7 +46,8 @@ let app = stratus(g)
     .get("/broken", broken))
   .mount("/api", routes()
     .render(problemJson())
-    .get("/boom", apiBoom))
+    .get("/boom", apiBoom)
+    .get("/internal", apiInternal))
 
 let sealed =
   case app.seal()
@@ -133,6 +137,16 @@ block apiMissingRouteKeepsItsRenderer:
   check(x.pending.headers.get("Content-Type").contains("application/problem+json"),
         "api miss keeps problem json")
 
+block apiInternalHidesTrace:
+  let x = drive(inertiaHeaders, "/api/internal")
+  eqInt(x.pending.status, 500, "api internal status")
+  check(x.pending.headers.get("Content-Type").contains("application/problem+json"),
+        "api internal is problem json")
+  check(not x.pending.data.contains("api secret trace"),
+        "api internal hides the trace")
+  check(not x.pending.data.contains("\"detail\""),
+        "api internal omits the detail field")
+
 block staleVersionIsNotAnErrorPage:
   let x = drive(@[("X-Inertia", "true"), ("X-Inertia-Version", "v0")], "/home")
   eqInt(x.pending.status, 409, "stale status")
@@ -143,7 +157,7 @@ block bridgeCanBeDisabled:
   let plain = inertia(version = "v1", errorComponent = "")
   let app2 = stratus(g)
     .around(inertiaMiddleware(plain))
-    .mount("/", routes().get("/home", home))
+    .mount("/", routes().get("/home", home).get("/broken", broken))
   let s2 =
     case app2.seal()
     of Ok(s): s
@@ -154,5 +168,22 @@ block bridgeCanBeDisabled:
   check(x.pending.headers.get("Content-Type").contains("application/problem+json"),
         "disabled bridge keeps problem json")
   eqStr(x.pending.headers.get("X-Inertia"), "", "disabled bridge is not a page")
+
+block disabledBridgeStillHidesInternalTrace:
+  let plain = inertia(version = "v1", errorComponent = "")
+  let app2 = stratus(g)
+    .around(inertiaMiddleware(plain))
+    .mount("/", routes().get("/broken", broken))
+  let s2 =
+    case app2.seal()
+    of Ok(s): s
+    of Err(e): raiseAssert("seal failed: " & $e)
+  let x = newExchange(mkReq(inertiaHeaders, "/broken", ""), resolver(g).child(), tags)
+  s2.answer(x)
+  eqInt(x.pending.status, 500, "disabled bridge internal status")
+  check(x.pending.headers.get("Content-Type").contains("application/problem+json"),
+        "disabled bridge internal type")
+  check(not x.pending.data.contains("db exploded"), "disabled bridge hides the trace")
+  check(not x.pending.data.contains("\"detail\""), "disabled bridge omits detail")
 
 finish()

@@ -5,7 +5,7 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 nimony=${NIMONY:-nimony}
-port=${STRATUS_PORT:-18080}
+port=${STRATUS_PORT:-18081}
 cd "$root"
 
 bin="$root/nimcache/stratus-it-main"
@@ -13,7 +13,7 @@ rm -f "$bin"
 "$nimony" c -o:"$bin" examples/hello/main.nim
 [ -x "$bin" ] || { echo "integration: FAIL (no binary)"; exit 1; }
 
-STRATUS_PORT=$port "$bin" > "${TMPDIR:-/tmp}/stratus-it.log" 2>&1 &
+STRATUS_PORT=$port STRATUS_BODY_LIMIT=16 "$bin" > "${TMPDIR:-/tmp}/stratus-it.log" 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null || true' EXIT INT TERM
 sleep 1
@@ -29,5 +29,10 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 "localhost:$port/api
 
 json=$(curl -sS --max-time 3 "localhost:$port/api/users/7")
 echo "$json" | grep -q '"id":7' || { echo "integration: FAIL user: $json"; exit 1; }
+
+# The body limit is Config.bodyLimit: oversized bodies are a 413 before dispatch.
+body=$(curl -sS --max-time 3 -X POST --data-binary 'this body is longer than sixteen bytes'   "localhost:$port/api/health")
+echo "$body" | grep -q '"title":"Payload Too Large"' || { echo "integration: FAIL 413 body: $body"; exit 1; }
+echo "$body" | grep -q '"detail":"body exceeds 16 bytes"' || { echo "integration: FAIL 413 detail: $body"; exit 1; }
 
 echo "integration: ok"

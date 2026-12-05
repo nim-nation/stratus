@@ -18,6 +18,11 @@ proc req(headers: seq[(string, string)]; path = "/users"; query = ""): Request =
   result = Request(meth: "GET", methodTag: TagId(0'u32), path: path,
                    query: query, headers: hs, body: "", peer: "")
 
+block splitList:
+  eqInt(splitList("").len, 0, "empty list")
+  eqInt(splitList("a, , b,,").len, 2, "list trims and drops empties")
+  eqStr(splitList("a, , b,,")[1], "b", "list keeps order")
+
 block detection:
   let plain = newExchange(req(@[]), resolver(g), tags)
   eqBool(isInertia(plain), false, "plain request is not inertia")

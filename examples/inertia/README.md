@@ -68,7 +68,8 @@ nimony c -o:bin/inertia-styled examples/inertia/styled/main.nim  # :18082
 ```
 
 `STRATUS_PORT` changes the port; `STRATUS_INERTIA_ENTRY` changes the module
-the shell points to. `app` and `styled` default to `/src/views/app.tsx`;
+the shell points to; `STRATUS_BODY_LIMIT` changes the 413 threshold (the
+integration script uses 64 to exercise the pre-dispatch path). `app` and `styled` default to `/src/views/app.tsx`;
 `hello` defaults to `/src/views/hello.tsx`.
 
 ## What the demo proves with curl

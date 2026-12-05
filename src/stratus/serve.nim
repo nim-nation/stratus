@@ -14,18 +14,33 @@ import stratus/http
 
 type
   Config* = object
+    ## The runtime knobs. The defaults are the production values used by
+    ## the examples; change bodyLimit/poolSize only with a measurement.
     port*: uint16
     bodyLimit*: int
+      ## Maximum request body in bytes. serveConn answers 413 before the
+      ## router/handler run; this is the effective limit, not Body.limit.
     headMs*: int
+      ## Deadline for reading the request head.
     requestMs*: int
+      ## Deadline for one request (stored on the Exchange).
     idleMs*: int
+      ## Keep-alive idle timeout.
     maxRequests*: int
+      ## Maximum requests per connection before closing.
     serverName*: string
+      ## Server header value; empty lets std/httpserver choose.
     checkTargets*: bool
+      ## Reject requests whose Host targets a physical interface.
     compression*: bool
+      ## Enable std/httpserver response compression.
     poolSize*: int
+      ## Worker count. 0 keeps the std/ioring default; the default here is
+      ## max(2, min(4, cores div 2)) because larger pools measured worse.
 
 proc defaultConfig*(port: uint16): Config =
+  ## The recommended starting point. poolSize is deliberately small; see
+  ## benchmarks/README.md and docs/enhancements/scheduling.md.
   Config(port: port,
          bodyLimit: 1024 * 1024,
          headMs: DefaultHeadMs,
@@ -135,6 +150,8 @@ proc serveConn*(sealed: Sealed; c: sink HttpConnection; cfg: Config) {.passive.}
     discard
 
 proc run*(sealed: Sealed; cfg: Config) {.passive, raises.} =
+  ## Serve an already-sealed app. Use this when the composition root needs
+  ## to inspect/build the Sealed value first; run(app, cfg) seals for you.
   initIoRing()
   # std/ioring starts the pool at import time (cores-1 workers) and initPool
   # is idempotent, so cfg.poolSize would otherwise be ignored. At startup,
@@ -165,5 +182,7 @@ proc run*(sealed: Sealed; cfg: Config) {.passive, raises.} =
   s.close()
 
 proc run*(app: App; cfg: Config) {.passive, raises.} =
+  ## Seal and serve. seal() failures (graph or duplicate route) raise here:
+  ## that is a startup bug, not a request outcome.
   let s = app.seal().need()
   run(s, cfg)

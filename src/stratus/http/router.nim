@@ -214,26 +214,35 @@ proc addRoute(r: Router; meth: string; mt: TagId; path: string; h: Handler;
   result = r
 
 proc get*(r: Router; path: string; h: Handler): Router =
+  ## Register a GET route with no route-level middleware.
   r.addRoute("GET", tag(mGet), path, h, @[])
 
 proc post*(r: Router; path: string; h: Handler): Router =
+  ## Register a POST route. A successful form/mutation normally answers 303.
   r.addRoute("POST", tag(mPost), path, h, @[])
 
 proc put*(r: Router; path: string; h: Handler): Router =
+  ## Register a PUT route.
   r.addRoute("PUT", tag(mPut), path, h, @[])
 
 proc delete*(r: Router; path: string; h: Handler): Router =
+  ## Register a DELETE route.
   r.addRoute("DELETE", tag(mDelete), path, h, @[])
 
 proc patch*(r: Router; path: string; h: Handler): Router =
+  ## Register a PATCH route.
   r.addRoute("PATCH", tag(mPatch), path, h, @[])
 
 # ---------------------------------------------------------- route defs --
 
 proc route*(r: Router; meth: string; mt: TagId; path: string): RouteDef =
+  ## Start a route with an explicit method tag (the fast path used by the
+  ## get/post/... helpers). Most callers use route(meth, path) or get().
   RouteDef(router: r, meth: meth, methodTag: mt, path: path, middleware: @[])
 
 proc route*(r: Router; meth: string; path: string): RouteDef =
+  ## Start a route with a string method. tagOf() recognizes GET/POST/PUT/
+  ## DELETE/PATCH; other verbs compare by string at dispatch.
   r.route(meth, tagOf(meth), path)
 
 proc get*(r: Router; path: string): RouteDef =
@@ -264,6 +273,7 @@ proc onResponse*(d: RouteDef; f: ResponseFilter): RouteDef =
   result = d
 
 proc handle*(d: RouteDef; h: Handler): Router =
+  ## Finish the route and return to the Router, so chaining continues.
   d.router.addRoute(d.meth, d.methodTag, d.path, h, d.middleware)
 
 # ------------------------------------------------------------------ app --
@@ -447,9 +457,12 @@ proc seal*(a: App): Result[Sealed, SealError] =
              fallbacks: fallbacks, trie: trie))
 
 proc manifest*(s: Sealed): Manifest =
+  ## The sealed route table, flattened: method + path. Read-only; tooling
+  ## and docs consume it, dispatch does not.
   result = s.manifest
 
 proc routeCount*(s: Sealed): int =
+  ## Number of flattened routes. Useful in startup logs and tests.
   result = s.routes.len
 
 # -------------------------------------------------------------- dispatch --
@@ -572,6 +585,9 @@ proc fallbackIndex(s: Sealed; path: string): int =
     inc i
 
 proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
+  ## Match and run the route (or the owning subtree's 404 chain). The
+  ## renderer travels with the route/prefix; a middleware bridge installed
+  ## earlier only replaces the default (rendererSet guards it).
   let idx = s.matchTrie(0, x.req.path, 0, x)
   if idx < 0:
     # Route the 404 through the owning subtree's chain: around/onResponse,
@@ -601,8 +617,9 @@ proc answer*(s: Sealed; x: Exchange) {.passive.} =
   ## Two arms on purpose: an ErrorCode carries its name, and a catchable ref
   ## exception is still turned into a 500. Panics (bounds checks, asserts)
   ## are fatal in Nimony 0.6.5 before this point and cannot be caught here.
-  ## The page hides the detail for 500s; the string is for the log and for
-  ## API problem+json, never a stack trace.
+  ## The page hides the detail for 500s; the string is for the log and for a
+  ## renderer that explicitly chooses to expose it, never a stack trace. The
+  ## default problemJson and faultText renderers drop it for Internal.
   var code = ""
   try:
     s.dispatch(x)

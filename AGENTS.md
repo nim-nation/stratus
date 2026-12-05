@@ -21,7 +21,11 @@
   p99 against the previous run; a regression outside run noise (~±3%) blocks
   the change. Restore `benchmarks/results*.tsv` afterwards unless the run is
   meant to update the published table.
-- Keep `docs/composition.md` and the golden-path tests in sync.
+- Keep `docs/composition.md`, `docs/http-reference.md` and the golden-path
+  tests in sync.
+- `Body.limit` is reserved and not enforced; the effective limit is
+  `Config.bodyLimit` in `stratus/serve`. Do not document it as working until a
+  Result-returning extractor exists.
 
 ## Inertia (stratus/http/inertia)
 
@@ -70,9 +74,11 @@
 - Nimony 0.6.5 cannot produce a stack trace on the C backend, and
   `std/stacktraces` only walks amd64 on the native backend. Panics (bounds
   checks, asserts) are fatal and cannot become a 500 page. Never put a trace
-  or `$e` in a 500 response; the page hides `detail` for 500s. Request IDs
-  and structured logging are still pending; see
-  `docs/inertia-error-handling.md` ("Diagnostics").
+  or `$e` in a 500 response: the Inertia page and the default
+  `problemJson`/`faultText` renderers omit `detail` for `Internal`.
+  `detailOf(internal(...))` is for logs/tests only. Request IDs and structured
+  logging are still pending; see `docs/inertia-error-handling.md`
+  ("Diagnostics").
 - `hello` resolves `"Error"` to a layout-less component
   (`ui/src/views/hello-error.tsx`) because `Layout` links to routes that
   minimal server does not mount. `app` and `styled` use

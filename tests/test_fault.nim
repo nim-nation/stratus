@@ -70,4 +70,22 @@ eqInt(txt.status, 404, "text renderer status")
 eqStr(txt.data, "Not Found: user 42", "text renderer body")
 eqStr(txt.headers.get("content-type"), "text/plain; charset=utf-8", "text renderer type")
 
+# A 500 never echoes its raw trace through a response renderer.
+let secret = internal("db password is hunter2")
+let secretJson = problemJson().render(x, secret)
+eqInt(secretJson.status, 500, "internal problem status")
+check(not secretJson.data.contains("hunter2"), "problem hides the internal trace")
+check(not secretJson.data.contains("\"detail\""), "problem omits internal detail")
+let secretText = faultText().render(x, secret)
+eqInt(secretText.status, 500, "internal text status")
+eqStr(secretText.data, "Internal Server Error", "text hides the internal trace")
+
+# The raw detail is still available for logs and tests.
+eqStr(detailOf(secret), "db password is hunter2", "raw internal detail kept")
+
+# Non-500 faults keep their detail in problem+json.
+let tooLargeJson = problemJson().render(x, tl)
+eqInt(tooLargeJson.status, 413, "tooLarge problem status")
+check(tooLargeJson.data.contains("body exceeds 1024 bytes"), "tooLarge detail kept")
+
 finish()

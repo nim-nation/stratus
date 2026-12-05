@@ -69,21 +69,32 @@ type
       proto*: string
 
 proc empty*(status = 204): Response =
+  ## No body. Use it for 204/304 and for redirects that need only headers.
+  ## Do not use text("") when the status must not carry a body.
   Response(status: status, headers: newSeq[Header](), body: bkEmpty)
 
 proc text*(s: string; status = 200): Response =
+  ## A UTF-8 text body with the text/plain content type.
   result = Response(status: status, headers: newSeq[Header](), body: bkBytes, data: s)
   result.headers.add("Content-Type", "text/plain; charset=utf-8")
 
 proc json*(s: string; status = 200): Response =
+  ## A pre-serialized JSON body. The kernel does not encode: use
+  ## respondJson for values, or serialize with jot/std/json first.
   result = Response(status: status, headers: newSeq[Header](), body: bkBytes, data: s)
   result.headers.add("Content-Type", "application/json; charset=utf-8")
 
 proc stream*(r: sink Reader; status = 200; contentType = "application/octet-stream"): Response =
+  ## A streamed body. Reader is move-only, so a middleware that transforms
+  ## the body must wrap the Reader instead of copying it. Prefer text/json
+  ## for small in-memory bodies; use stream for large or unknown sizes.
   result = Response(status: status, headers: newSeq[Header](), body: bkStream, src: r)
   result.headers.add("Content-Type", contentType)
 
 proc upgrade*(proto: string): Response =
+  ## 101 Switching Protocols. The handler does NOT receive the underlying
+  ## streams yet (M3): serve.nim answers 101 with an empty body. Do not use
+  ## this as a working WebSocket/upgrade path today.
   result = Response(status: 101, headers: newSeq[Header](), body: bkUpgrade, proto: proto)
 
 proc redirect*(location: string; status = 303): Response =
@@ -93,6 +104,8 @@ proc redirect*(location: string; status = 303): Response =
   result.headers.setHeader("Location", location)
 
 proc withHeader*(r: sink Response; name, value: string): Response =
+  ## APPEND a header. Use setHeader when the name may already exist and must
+  ## be replaced; withHeader is for adding a new token/field.
   result = r
   result.headers.add(name, value)
 
@@ -178,6 +191,9 @@ proc titleOf*(f: Fault): string =
   of Internal: "Internal Server Error"
 
 proc detailOf*(f: Fault): string =
+  ## The raw detail. For Internal this is the trace string and may contain
+  ## a secret; use it for logs/tests, never directly in a response. The
+  ## default renderers use a safe detail for Internal.
   case f.kind
   of NotFound: f.what
   of Unauthenticated: f.reason

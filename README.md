@@ -12,13 +12,13 @@ con una frontera interna; el DI vive en **`vessel`**, el paquete standalone.
 | Capa | Estado | Qué hay |
 |---|---|---|
 | `vessel` | ✅ M0 | DI standalone: `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `LocalKey[T]` para contexto por request, `child`, `override`, `seal()` con ciclos y claves faltantes |
-| `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream/upgrade), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, middleware around/`onResponse` por subárbol y por ruta |
+| `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream; upgrade reservado), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, middleware around/`onResponse` por subárbol y por ruta |
 | `stratus/http/inertia` | ✅ M4 | Servidor Inertia v3: página inicial, `X-Inertia`, 409 de versión, 303, partial reloads, errores/flash, deferred, merge/prepend/deepMerge, once y páginas de error (`Error` con el status real) |
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | H1/H2 ya no bloquean; H5 sigue bloqueando el azúcar de aridad. La composición HTTP vive en `stratus/http` |
 
-Tests: **435 checks unitarios** en 25 archivos + integración real con `curl`
-(router e Inertia). El DI tiene **69 checks** en `vessel/tests`.
+Tests: **516 checks unitarios** en 28 archivos + integración real con `curl`
+(router, features HTTP e Inertia). El DI tiene **69 checks** en `vessel/tests`.
 Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
 express, elysia y fastapi).
 Backlog priorizado en [docs/enhancements/roadmap.md](docs/enhancements/roadmap.md).
@@ -32,20 +32,26 @@ stratus/
   src/stratus.nim                  # umbrella: import stratus
   src/stratus/http.nim             # umbrella de la capa
   src/stratus/http/types.nim       # Headers, Response, Fault, IntoResponse
-  src/stratus/http/exchange.nim    # Request, Exchange, extractores, costura
+  src/stratus/http/exchange.nim    # Request, Exchange, FaultRenderer, extractores, costura
   src/stratus/http/json.nim        # respondJson + respondJson(Result)
   src/stratus/http/inertia.nim     # Inertia v3: umbrella
-  src/stratus/http/inertia/        # request, props, config, page, middleware
+  src/stratus/http/inertia/        # request, props, config, page, middleware, faults
   src/stratus/http/router.nim      # Router, App, Sealed, dispatch
   src/stratus/serve.nim            # adapter a std/httpserver + runtime
-  tests/  test_*.nim, integration.sh, inertia_integration.sh
-  ci/     check_nif_closure.sh, check.sh
+  tests/  test_*.nim, integration.sh, inertia_integration.sh,
+          http_features_integration.sh
+  ci/     check_nif_closure.sh, check_middleware_purity.sh,
+          check_kernel_independence.sh, check_examples.sh, check.sh
   examples/hello/main.nim
+  examples/http-features/main.nim
   examples/inertia/{hello,styled,app}/
   examples/inertia/ui/             # Solid 2 + drift
   docs/backend-design.md
   docs/composition.md
+  docs/http-reference.md
   docs/inertia.md
+  docs/inertia-error-handling.md
+  docs/enhancements/
 
 vessel/                            # paquete hermano: DI standalone
   src/vessel.nim
@@ -123,11 +129,20 @@ except:
   echo "server failed"
 ```
 
+Para ver las piezas que no cubre Inertia (`stream`, `empty`, `withHeader`,
+`IntoResponse` propio, `FaultRenderer` custom, `manifest`, verbos
+`PUT/PATCH/DELETE`, `Config` custom y `run(sealed, cfg)`), compilá
+`examples/http-features/main.nim` y seguí los `curl` del encabezado.
+
 El ejemplo instala el logger con `addHandler(logger)`; `newConsoleLogger`
 solo lo construye. Los handlers de `std/logging` son thread-local, así que
 cada worker tendría que registrar el suyo si querés logging desde handlers.
 
 ## API
+
+La referencia completa, con las reglas de “cuándo / cómo / dónde / cuándo no”,
+está en [docs/http-reference.md](docs/http-reference.md). Acá van los
+fragmentos del camino feliz.
 
 ### DI (vessel)
 
@@ -235,6 +250,8 @@ let app = stratus(g)
 Mismo `Fault`, dos formatos, cero ramas por estilo en el kernel.
 `FaultRenderer` es un valor (`ref object`) con `render`; un renderer
 configurable captura su configuración sin depender de un alias closure.
+`problemJson` y `faultText` ocultan el `detail` de un `Internal`
+(500): el trace de `internal(...)` es para el log, no para el body.
 
 ### Inertia
 
@@ -261,7 +278,7 @@ let app = stratus(g)
 El middleware bindea el adapter en el scope de la request y monta el
 handshake de versión y el `Vary`. `x.respondPage(p)` elige HTML
 (navegación) o JSON (visita Inertia) con el mismo page object;
-`respondPage(ia, p)` queda como forma pura para tests.
+`respondPage(x, ia, p)` queda como forma pura para tests.
 
 Un `Fault` bajo el middleware se renderiza como el componente `Error` con el
 status real (404/403/500), así que el cliente no abre su modal de diagnóstico;
@@ -276,7 +293,9 @@ y la UI (Solid 2 + drift) en `examples/inertia/ui`; la guía de errores es
 ```nim
 type Handler = proc (x: Exchange) {.passive, closure.}
 
-proc runStep(h: Handler; x: Exchange) {.passive.} = h(x)
+proc runStep(h: Handler; x: Exchange) {.passive.} =
+  h(x)
+  submit(x.resume)          # despierta al lane que hizo suspend()
 
 proc call*(h: Handler; x: Exchange) {.passive.} =
   x.resume = delay()
@@ -309,16 +328,21 @@ El código las rodea; no las esconde.
 
 ```sh
 cd stratus
-./ci/check.sh              # nif-closure + pureza de middleware + unit tests
+./ci/check.sh              # nif-closure + pureza + independencia + unit + integración
 ./tests/integration.sh     # compila el ejemplo, levanta el server, curl
+./tests/inertia_integration.sh
+./tests/http_features_integration.sh
 ```
 
 Los tests de HTTP están granularizados por área: `test_headers`,
 `test_response`, `test_fault`, `test_into_response`, `test_result_response`,
-`test_exchange_*`, `test_router_*`, `test_middleware_chain`,
-`test_router_route_middleware`, `test_renderer_closure`, `test_seam` y
-`test_acceptance_router`.
-La guía de composición del stack vive en [docs/composition.md](docs/composition.md). El DI vive en
+`test_exchange_*`, `test_router_*` (match, mount, fallback, manifest,
+middleware, route middleware, seal errors, trie), `test_middleware_chain`,
+`test_renderer_closure`, `test_seam`, `test_acceptance_router` y los
+`test_inertia_*` (request, props, render, page, middleware, errors).
+La referencia de API y reglas de uso está en
+[docs/http-reference.md](docs/http-reference.md). La guía de composición del
+stack vive en [docs/composition.md](docs/composition.md). El DI vive en
 `../vessel/tests`. El harness es `tests/harness.nim`.
 
 - `check_nif_closure.sh`: compila un probe que solo importa `vessel` y lee
@@ -326,6 +350,8 @@ La guía de composición del stack vive en [docs/composition.md](docs/compositio
   `siphon` o `breeze`.
 - `check_middleware_purity.sh`: compila fábricas puras e impuras; falla si una
   fábrica con side effects o con una llamada passive llega a `Middleware`.
+- `check_kernel_independence.sh`: compila `types + exchange + router` con
+  solo `src` + `vessel`; falla si el kernel importa Inertia o jot.
 
 ## Desviaciones respecto de v0.2
 

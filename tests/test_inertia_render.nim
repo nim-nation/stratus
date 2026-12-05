@@ -86,7 +86,10 @@ block unboundAdapter:
   let x = newExchange(mkReq(@[], "/home", ""), resolver(g).child(), tags)
   respondPage(x, page("Home"))
   eqInt(x.pending.status, 500, "unbound adapter status")
-  check(x.pending.data.contains("adapter not bound"), "unbound adapter message")
+  check(x.pending.data.contains("Internal Server Error"),
+        "unbound adapter is a safe 500")
+  check(not x.pending.data.contains("adapter not bound"),
+        "unbound adapter detail stays out of the response")
 
 block boundAdapter:
   # The terminal reads the request-scoped binding, not a module-global.
