@@ -1,4 +1,4 @@
-nimcache/
+nimcache*/
 bin/
 *.o
 .DS_Store
@@ -9,3 +9,6 @@ benchmarks/elysia/node_modules/
 benchmarks/axum/target/
 benchmarks/fastapi/.venv/
 benchmarks/go/server
+
+# Node
+node_modules/

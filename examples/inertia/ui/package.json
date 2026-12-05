@@ -1,0 +1,21 @@
+{
+  "name": "nimonys-inertia-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test:types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@inertiajs/core": "^3.11.0",
+    "@nimgular/drift": "file:../../../../drift",
+    "@solidjs/web": "^2.0.4",
+    "solid-js": "^2.0.4"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

@@ -1,6 +1,7 @@
 # stratus
 
-Backend para **Nimony 0.6.5**. Sin templates, sin SQL/DB, sin `async`/`await`.
+Backend para **Nimony 0.6.5**. Sin motor de templates (el shell HTML es un
+proc), sin SQL/DB, sin `async`/`await`.
 El documento de diseño es [docs/backend-design.md](docs/backend-design.md) (v0.3).
 
 Es **un solo paquete** (`stratus.nimble`). `http` y `serve` son módulos
@@ -10,13 +11,14 @@ con una frontera interna; el DI vive en **`vessel`**, el paquete standalone.
 
 | Capa | Estado | Qué hay |
 |---|---|---|
-| `vessel` | ✅ M0 | DI standalone: `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `child`, `override`, `seal()` con ciclos y claves faltantes |
+| `vessel` | ✅ M0 | DI standalone: `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `LocalKey[T]` para contexto por request, `child`, `override`, `seal()` con ciclos y claves faltantes |
 | `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream/upgrade), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, middleware around/`onResponse` por subárbol y por ruta |
+| `stratus/http/inertia` | ✅ M4 | Servidor Inertia v3: página inicial, `X-Inertia`, 409 de versión, 303, partial reloads, errores/flash, deferred, merge/prepend/deepMerge y once |
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | H1/H2 ya no bloquean; H5 sigue bloqueando el azúcar de aridad. La composición HTTP vive en `stratus/http` |
 
-Tests: **226 checks unitarios** en 18 archivos + integración real con `curl`.
-El DI tiene **54 checks** en `vessel/tests`.
+Tests: **382 checks unitarios** en 24 archivos + integración real con `curl`
+(router e Inertia). El DI tiene **69 checks** en `vessel/tests`.
 Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
 express, elysia y fastapi).
 Backlog priorizado en [docs/enhancements/roadmap.md](docs/enhancements/roadmap.md).
@@ -26,19 +28,24 @@ Backlog priorizado en [docs/enhancements/roadmap.md](docs/enhancements/roadmap.m
 ```
 stratus/
   stratus.nimble                   # un solo paquete
-  nimony.paths                     # src + ../vessel/src
+  nimony.paths                     # src + ../vessel/src + ../jot/src
   src/stratus.nim                  # umbrella: import stratus
   src/stratus/http.nim             # umbrella de la capa
   src/stratus/http/types.nim       # Headers, Response, Fault, IntoResponse
   src/stratus/http/exchange.nim    # Request, Exchange, extractores, costura
   src/stratus/http/json.nim        # respondJson + respondJson(Result)
+  src/stratus/http/inertia.nim     # Inertia v3: umbrella
+  src/stratus/http/inertia/        # request, props, config, page, middleware
   src/stratus/http/router.nim      # Router, App, Sealed, dispatch
   src/stratus/serve.nim            # adapter a std/httpserver + runtime
-  tests/  test_*.nim, integration.sh
+  tests/  test_*.nim, integration.sh, inertia_integration.sh
   ci/     check_nif_closure.sh, check.sh
   examples/hello/main.nim
+  examples/inertia/{hello,styled,app}/
+  examples/inertia/ui/             # Solid 2 + drift
   docs/backend-design.md
   docs/composition.md
+  docs/inertia.md
 
 vessel/                            # paquete hermano: DI standalone
   src/vessel.nim
@@ -48,26 +55,32 @@ vessel/                            # paquete hermano: DI standalone
 ## Ecosistema
 
 ```
-vessel (DI) -> stratus (HTTP + runtime)
+vessel (DI)  -> stratus (HTTP + runtime)
+jot (JSON)  ----^
 siphon (SQL) ---------------^
 tide (Result) --------------^ (app/handlers)
 breeze (policy) -> vessel + stratus + siphon + tide
 ```
 
-`vessel` es una hoja sin HTTP. `stratus` depende de él. `siphon` sigue
-siendo una hoja. `tide` es una hoja de `std/result`. `breeze` es el único
-que conoce a los tres y usa tide para la composición de `Result`.
+`vessel` es una hoja sin HTTP. `jot` es una hoja de JSON sobre
+`std/json`. `stratus` depende de los dos. `siphon` sigue siendo una hoja.
+`tide` es una hoja de `std/result`. `breeze` es el único que conoce a los
+tres y usa tide para la composición de `Result`.
 
 ## Requisitos
 
-Nimony 0.6.5 en el `PATH` (la composición de middleware necesita `#3320`):
+Nimony 0.6.5 en el `PATH`, con el `std/json` que expone `nifcore` y
+`readError` público (lo necesita `jot`). Mientras ese cambio no esté en tu
+instalación, apuntá a un checkout que lo tenga:
 
 ```sh
-export PATH="$HOME/Scripts/nimony/bin:$PATH"
+export PATH="$HOME/Development/projects/nimony-src/bin:$PATH"
 nimony --version   # 0.6.5
 ```
 
-El paquete `vessel` vive en `../vessel`; `nimony.paths` lo resuelve.
+Los paquetes `vessel` y `jot` viven en `../vessel` y `../jot`;
+`nimony.paths` los resuelve. Para correr los tests con otro toolchain usá
+`NIMONY=/ruta/bin/nimony ./ci/check.sh`.
 
 ## Quick start
 
@@ -222,6 +235,35 @@ let app = stratus(g)
 Mismo `Fault`, dos formatos, cero ramas por estilo en el kernel.
 `FaultRenderer` es un valor (`ref object`) con `render`; un renderer
 configurable captura su configuración sin depender de un alias closure.
+
+### Inertia
+
+El servidor Inertia v3 vive en `stratus/http/inertia` y se acopla con
+`drift`. La guía completa es [docs/inertia.md](docs/inertia.md).
+
+```nim
+let sharedProps = @[
+  shared("auth", proc (x: Exchange; b: JsonBuilder) {.closure.} =
+    b.put(%*{"user": "ada"}))]
+
+proc users(x: Exchange) {.passive.} =
+  let p = page("Users/Index")
+    .put("users", users)
+    .deferred("stats", statsWriter)
+  x.respondPage(p)
+
+let app = stratus(g)
+  .around(inertiaMiddleware(inertia(version = "1", title = "Nimony × drift",
+                                   shared = sharedProps)))
+  .mount("/", routes().get("/users", users))
+```
+
+El middleware bindea el adapter en el scope de la request y monta el
+handshake de versión y el `Vary`. `x.respondPage(p)` elige HTML
+(navegación) o JSON (visita Inertia) con el mismo page object;
+`respondPage(ia, p)` queda como forma pura para tests. Los ejemplos están en
+`examples/inertia/{hello,styled,app}` y la UI (Solid 2 + drift) en
+`examples/inertia/ui`.
 
 ## La costura
 

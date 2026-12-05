@@ -22,3 +22,44 @@
   the change. Restore `benchmarks/results*.tsv` afterwards unless the run is
   meant to update the published table.
 - Keep `docs/composition.md` and the golden-path tests in sync.
+
+## Inertia (stratus/http/inertia)
+
+- The server half of the Inertia v3 protocol. It speaks HTTP and JSON only;
+  it never learns SQL, sessions or the client. `drift` renders the page.
+- JSON construction is `jot` (`JsonBuilder`, `%*`). `stratus/http` does not
+  re-export `jot`: that would put jot's `json"..."` literal next to stratus's
+  `json(...)` response helper in every importer.
+- Props store a writer, never a value: a deferred prop's writer does not run
+  unless a partial reload asks for it.
+- The value-first prop builders (`put`, `merge`, ...) are templates on
+  purpose. Nimony 0.6.5 cannot resolve the generic encoder for a `T` inside a
+  closure, but a template expands where the type is concrete. Do not "simplify"
+  them into generic procs.
+- Named arguments in calls use `=`, not `:` (`inertia(version = "1")`).
+  With `:` Nimony parses an object construction.
+- Build the `App` at module level when a middleware captures a value. A local
+  App inside a `{.passive, raises.}` proc miscompiles the middleware seq to C
+  in 0.6.5. The examples do this.
+- Mount `inertiaMiddleware` on the app, not on `mount("/", ...)`: an unmatched
+  path runs the app root's fallback chain, not the `/` mount's.
+- The middleware binds the adapter into the request scope
+  (`x.scope.bindLocal(kInertia, ia)`). Handlers call `x.respondPage(p)` and
+  never receive the adapter; `respondPage(x, ia, p)` is the pure core. Do not
+  put the adapter at module scope just so handlers can see it.
+- Add `inertiaMiddleware` first (outermost) so a `before` filter that answers
+  a page also sees the binding.
+- The HTML shell is a `RootTemplate` proc. The static-SSR template engine
+  plugs in there; keep `RootContext` stable.
+- The toolchain must carry `std/json`'s `export nifcore` and public
+  `readError` (jot needs them). Use a nimony-src checkout until it lands.
+- Error pages are not implemented yet: a 404/500 under `inertiaMiddleware`
+  reaches `problemJson` without `X-Inertia`, so the Inertia client shows its
+  diagnostic modal. The proposed contract (status-aware `respondPage`, an
+  `Error` component, and a fault renderer installed by the middleware) is in
+  `docs/inertia-error-handling.md`. Do not paper over it with client-side
+  `onHttpException` suppression.
+- `examples/inertia/demo.nim` is the shared route surface for `app` and
+  `styled`. `hello` has its own minimal entry (`ui/src/views/hello.tsx`).
+  Keep the routes and the UI links in sync.
+- Keep `docs/inertia.md` and `tests/test_inertia_*` in sync with the API.

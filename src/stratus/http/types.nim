@@ -86,6 +86,12 @@ proc stream*(r: sink Reader; status = 200; contentType = "application/octet-stre
 proc upgrade*(proto: string): Response =
   result = Response(status: 101, headers: newSeq[Header](), body: bkUpgrade, proto: proto)
 
+proc redirect*(location: string; status = 303): Response =
+  ## A redirect is a value: no body, a Location. 303 is the status Inertia
+  ## wants after a non-GET visit, because the browser then follows with GET.
+  result = empty(status)
+  result.headers.setHeader("Location", location)
+
 proc withHeader*(r: sink Response; name, value: string): Response =
   result = r
   result.headers.add(name, value)

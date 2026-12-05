@@ -43,6 +43,13 @@ q.findOne(User, db)
 q.findAll(User, db)
 ```
 
+En una **llamada**, los argumentos con nombre llevan `=`:
+
+```nim
+inertia(version = "1")   # sí
+inertia(version: "1")    # no: se parsea como construcción de objeto
+```
+
 ## Middleware
 
 - Una **fábrica** de middleware es pura: `func nombre(...): Middleware`.
@@ -70,6 +77,9 @@ func withServerTag(): Middleware =
 - `x.respondJson(result.toFault())`: la traducción del error es visible.
 - `x.respond(Result[T, Fault])`: respuesta no JSON.
 - `x.respond(value)`: respuesta directa sin `Result`.
+- `x.respondPage(p)`: la página lee el adapter que `inertiaMiddleware` bindeó
+  en el scope de la request. `x.respondPage(ia, p)` es la forma pura para
+  tests.
 
 ## Dónde vive cada cosa
 
@@ -79,6 +89,9 @@ func withServerTag(): Middleware =
 | `map`/`flatMap`/`mapErr`/`orElse` | `tide` |
 | `respond`/`respondJson`/`get` | `stratus` |
 | `findOne`/`findAll` | `siphon` |
+| `%*`/`JsonBuilder`/`JsonWriter` | `jot` |
+| `LocalKey`/`bindLocal`/`local` (contexto por request) | `vessel` |
+| `page`/`respondPage`/`inertia` | `stratus/http/inertia` |
 | `DbError`/`DbFailure -> Fault` | `breeze` |
 | `dep` | `breeze` |
 | `must`/`unwrap` | no va |
