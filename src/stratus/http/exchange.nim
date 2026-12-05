@@ -6,6 +6,7 @@
 
 import std/[strutils, uri]
 import std/http/httpmsg
+import std/streamio
 import std/ioring
 import std/result
 import std/threadpool
@@ -31,6 +32,13 @@ type
     ## The only callable shape the kernel stores. Void, because delay() cannot
     ## capture a return value (H3); the response goes into the exchange.
 
+  UpgradeHandler* = nil proc (x: Exchange; fd: cint; rd: sink Reader;
+                              wr: sink Writer) {.passive.}
+    ## The protocol behind an upgrade. It owns the streams from here on and
+    ## runs until the upgraded session ends. `fd` is the connection's
+    ## descriptor, valid until `takeStreams()`; it is for `dup(2)` and
+    ## `shutdown(2)`, not for closing.
+
   Exchange* = ref object
     req*: Request
     params*: seq[(string, string)]
@@ -45,6 +53,7 @@ type
       ## True when this request's route or subtree mounted its own renderer.
       ## A fault bridge installed by a middleware must not overwrite it.
     tags*: HttpTags
+    upgradeHook*: UpgradeHandler
 
   # Extractors are values that carry their own name. M3 turns them into the
   # multi-parameter sugar; M1 uses the direct get() form.
@@ -191,6 +200,12 @@ proc respond*[T: IntoResponse](x: Exchange; r: Result[T, Fault]) =
 
 proc isAnswered*(x: Exchange): bool =
   result = x.answered
+
+proc onUpgrade*(x: Exchange; h: UpgradeHandler) =
+  ## Registers the handler that runs after the 101 and owns the streams.
+  ## `respond(upgrade(...))` must come first; the handler is the terminal of
+  ## the upgrade, not a second response.
+  x.upgradeHook = h
 
 # ----------------------------------------------------------- request data --
 
