@@ -46,6 +46,7 @@ proc requestOf(c: var HttpConnection; tags: HttpTags; bodyLimit: int): Request {
   result = Request(headers: newSeq[Header](), peer: "")
   result.methodTag = c.meth
   result.meth = ""          # materialised lazily by methodName()
+  result.version = if c.version == tag(tV11): "HTTP/1.1" else: "HTTP/1.0"
   result.path = c.path
   result.query = c.query
   result.peer = $c.peer

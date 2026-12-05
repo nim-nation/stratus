@@ -17,6 +17,7 @@ type
   Request* = object
     meth*: string
     methodTag*: TagId
+    version*: string
     path*: string
     query*: string
     headers*: Headers
@@ -29,7 +30,7 @@ type
     ## capture a return value (H3); the response goes into the exchange.
 
   UpgradeHandler* = nil proc (x: Exchange; fd: cint; rd: sink Reader;
-                              wr: sink Writer) {.passive.}
+                              wr: sink Writer) {.passive, closure.}
     ## The protocol behind an upgrade. It owns the streams from here on and
     ## runs until the upgraded session ends. `fd` is the connection's
     ## descriptor, valid until `takeStreams()`; it is for `dup(2)` and
