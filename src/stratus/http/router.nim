@@ -54,6 +54,13 @@ type
     of seRouter:
       router*: RouterError
 
+  TrieNode = object
+    ## One path segment in the sealed dispatch trie. Children are sorted by
+    ## segment so a request does a binary search, never a linear route scan.
+    children: seq[(string, int)]
+    param: int               # -1 when no :param child
+    routes: seq[int]         # indices into Sealed.routes, insertion order
+
   Router* = ref object
     entries*: seq[Route]
     middleware*: seq[Middleware]
@@ -83,6 +90,8 @@ type
     ## unmatched 404 still runs the middleware and the renderer of the
     ## subtree that owns the path.
     fallbacks*: seq[(string, FaultRenderer, Handler)]
+    ## Segment trie over `routes`: static children sorted, one :param child.
+    trie: seq[TrieNode]
 
 # ------------------------------------------------------------- helpers --
 
@@ -93,6 +102,17 @@ proc splitPath(p: string): seq[string] =
   while i < parts.len:
     if parts[i].len > 0:
       result.add parts[i]
+    inc i
+
+proc trimSlash(p: string): string =
+  ## Normalized mount prefix: no trailing slash, except "/" itself.
+  result = ""
+  var n = p.len
+  while n > 1 and p[n - 1] == '/':
+    dec n
+  var i = 0
+  while i < n:
+    result.add p[i]
     inc i
 
 proc joinPath(a, b: string): string =
@@ -282,8 +302,9 @@ proc flatten(r: Router; prefix: string; inherited: seq[Middleware];
 
   let rend = r.renderer
   # Every prefix gets a fallback, root included: an unmatched path still
-  # runs the middleware of the subtree that owns it.
-  fallbacks.add (prefix, rend, chain(miss, mw))
+  # runs the middleware of the subtree that owns it. The prefix is stored
+  # normalized, once, so an unmatched 404 only compares.
+  fallbacks.add (trimSlash(prefix), rend, chain(miss, mw))
 
   i = 0
   while i < r.entries.len:
@@ -344,6 +365,48 @@ proc validateRoutes(flat: seq[Route]): Result[int, RouterError] =
     inc i
   result = ok[int, RouterError](flat.len)
 
+proc newNode(): TrieNode =
+  TrieNode(children: @[], param: -1, routes: @[])
+
+proc insertTrie(trie: var seq[TrieNode]; segments: seq[string]; ri: int) =
+  ## Insert one route in O(segments * children). seal-time only.
+  var ni = 0
+  var si = 0
+  while si < segments.len:
+    let seg = segments[si]
+    if isParam(seg):
+      if trie[ni].param < 0:
+        trie.add newNode()
+        trie[ni].param = trie.len - 1
+      ni = trie[ni].param
+    else:
+      var lo = 0
+      var hi = trie[ni].children.len
+      while lo < hi:
+        let mid = (lo + hi) div 2
+        if trie[ni].children[mid][0] < seg:
+          lo = mid + 1
+        else:
+          hi = mid
+      if lo < trie[ni].children.len and trie[ni].children[lo][0] == seg:
+        ni = trie[ni].children[lo][1]
+      else:
+        trie.add newNode()
+        let fresh = trie.len - 1
+        var kids: seq[(string, int)] = @[]
+        var k = 0
+        while k < lo:
+          kids.add trie[ni].children[k]
+          inc k
+        kids.add (seg, fresh)
+        while k < trie[ni].children.len:
+          kids.add trie[ni].children[k]
+          inc k
+        trie[ni].children = kids
+        ni = fresh
+    inc si
+  trie[ni].routes.add ri
+
 proc seal*(a: App): Result[Sealed, SealError] =
   case a.graph.seal()
   of Err(e):
@@ -358,6 +421,12 @@ proc seal*(a: App): Result[Sealed, SealError] =
       return err[Sealed, SealError](SealError(kind: seRouter, router: e))
     of Ok(n):
       discard
+    var trie: seq[TrieNode] = @[]
+    trie.add newNode()
+    var ti = 0
+    while ti < flat.len:
+      insertTrie(trie, flat[ti].segments, ti)
+      inc ti
     var man = Manifest(routes: @[])
     var i = 0
     while i < flat.len:
@@ -365,7 +434,7 @@ proc seal*(a: App): Result[Sealed, SealError] =
       inc i
     result = ok[Sealed, SealError](
       Sealed(graph: g, tags: a.tags, routes: flat, manifest: man,
-             fallbacks: fallbacks))
+             fallbacks: fallbacks, trie: trie))
 
 proc manifest*(s: Sealed): Manifest =
   result = s.manifest
@@ -415,28 +484,66 @@ proc matchPath(route: seq[string]; path: string;
     inc pos
   result = pos == path.len
 
-proc findRoute(s: Sealed; x: Exchange; params: var seq[(string, string)]): int =
+proc cmpSeg(path: string; a, b: int; seg: string): int =
+  ## Lexicographic compare of path[a..<b] against seg, without allocating.
+  let n = b - a
+  var m = n
+  if seg.len < m:
+    m = seg.len
   var i = 0
-  while i < s.routes.len:
-    let rt = s.routes[i]
-    if sameMethod(rt.methodTag, x.req.methodTag, rt.meth, x.req.meth):
-      # A failed attempt must not leave partial params for the next route.
-      let n = params.len
-      if matchPath(rt.segments, x.req.path, params):
-        return i
-      params.setLen(n)
+  while i < m:
+    if path[a + i] < seg[i]:
+      return -1
+    if path[a + i] > seg[i]:
+      return 1
     inc i
+  if n < seg.len:
+    return -1
+  if n > seg.len:
+    return 1
+  result = 0
+
+proc findChild(s: Sealed; ni: int; path: string; a, b: int): int =
+  ## Binary search over the sorted static children of a trie node.
+  var lo = 0
+  var hi = s.trie[ni].children.len - 1
+  while lo <= hi:
+    let mid = (lo + hi) div 2
+    let c = cmpSeg(path, a, b, s.trie[ni].children[mid][0])
+    if c == 0:
+      return mid
+    if c < 0:
+      hi = mid - 1
+    else:
+      lo = mid + 1
   result = -1
 
-proc trimSlash(p: string): string =
-  result = ""
-  var n = p.len
-  while n > 1 and p[n - 1] == '/':
-    dec n
-  var i = 0
-  while i < n:
-    result.add p[i]
-    inc i
+proc matchTrie(s: Sealed; ni: int; path: string; pos: int; x: Exchange): int =
+  ## DFS with backtracking: static children first, then :param. Depth fixes
+  ## the path offset, so every trie node is visited at most once per request.
+  var p = pos
+  while p < path.len and path[p] == '/':
+    inc p
+  if p == path.len:
+    var i = 0
+    while i < s.trie[ni].routes.len:
+      let ri = s.trie[ni].routes[i]
+      let rt = s.routes[ri]
+      if sameMethod(rt.methodTag, x.req.methodTag, rt.meth, x.req.meth):
+        return ri
+      inc i
+    return -1
+  let start = p
+  while p < path.len and path[p] != '/':
+    inc p
+  let ci = findChild(s, ni, path, start, p)
+  if ci >= 0:
+    let hit = matchTrie(s, s.trie[ni].children[ci][1], path, p, x)
+    if hit >= 0:
+      return hit
+  if s.trie[ni].param >= 0:
+    return matchTrie(s, s.trie[ni].param, path, p, x)
+  result = -1
 
 proc fallbackIndex(s: Sealed; path: string): int =
   ## Longest matching prefix. The root "" always matches, so there is no
@@ -445,7 +552,7 @@ proc fallbackIndex(s: Sealed; path: string): int =
   var best = -1
   var i = 0
   while i < s.fallbacks.len:
-    let p = trimSlash(s.fallbacks[i][0])
+    let p = s.fallbacks[i][0]
     var match = p.len == 0 or path == p
     if not match and path.len > p.len and path.startsWith(p):
       match = path[p.len] == '/'
@@ -455,8 +562,7 @@ proc fallbackIndex(s: Sealed; path: string): int =
     inc i
 
 proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
-  var params: seq[(string, string)] = @[]
-  let idx = s.findRoute(x, params)
+  let idx = s.matchTrie(0, x.req.path, 0, x)
   if idx < 0:
     # Route the 404 through the owning subtree's chain: around/onResponse,
     # CORS, logging and security headers must see it too.
@@ -467,6 +573,9 @@ proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
     return
 
   let rt = s.routes[idx]
+  # The trie already matched the shape; this pass only extracts :param values.
+  var params: seq[(string, string)] = @[]
+  discard matchPath(rt.segments, x.req.path, params)
   x.params = params
   x.renderer = rt.renderer
   rt.entry(x)

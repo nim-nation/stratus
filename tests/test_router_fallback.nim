@@ -51,6 +51,10 @@ let app = stratus(g)
   .mount("/internal", routes()
     .render(faultText())
     .get("/health", okH))
+  .mount("/v1/", routes()
+    .before(record(log, "v1"))
+    .render(faultText())
+    .get("/health", okH))
 
 let sealed = sealOrDie(app)
 
@@ -89,5 +93,14 @@ eqStr(tea.pending.headers.get("x-app"), "yes", "before answer post-filtered")
 # 5. Trailing slash still misses through the chain.
 let slash = drive(sealed, g, "/nope/")
 eqInt(slash.pending.status, 404, "trailing slash miss")
+
+# 6. A mount prefix with a trailing slash is normalized once in seal().
+log.items.setLen(0)
+let v1Miss = drive(sealed, g, "/v1/nope")
+eqInt(v1Miss.pending.status, 404, "trailing-slash mount miss status")
+eqStr(v1Miss.pending.headers.get("content-type"), "text/plain; charset=utf-8", "trailing-slash mount renderer")
+eqInt(log.items.len, 2, "trailing-slash mount two befores")
+eqStr(log.items[0], "app", "trailing-slash mount app first")
+eqStr(log.items[1], "v1", "trailing-slash mount subtree second")
 
 finish()

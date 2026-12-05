@@ -21,7 +21,7 @@ en [middleware-factories.md](middleware-factories.md).
 | **P1** | Helpers de middleware (`requestId`, `responseHeader`, CORS, timing) | [middleware.md](middleware.md) | Pendiente |
 | **P2** | Logging por request desde workers | [observability.md](observability.md) | Pendiente |
 | **P3** | Re-perfilar y atacar headers/alloc | [parser-serializer.md](parser-serializer.md), [headers.md](headers.md) | Pendiente |
-| **P3** | Trie y `trimSlash` sin alloc | [router.md](router.md) | Pendiente |
+| **P3** | Trie y `trimSlash` sin alloc | [router.md](router.md) | Hecho |
 | **P4** | H7/H5/H3/H4 | [backend-design.md](../backend-design.md) | Bloqueado por compilador |
 
 ## P0 — Correctitud
@@ -122,8 +122,8 @@ hay que volver a muestrear. Candidatos:
 
 - Headers por TagId en request y response.
 - `seq[Header]` por respuesta; evaluar almacenamiento inline o reutilizable.
-- Trie para 100+ rutas.
-- `trimSlash` sin alloc en 404.
+- Trie para 100+ rutas: hecho; el peor caso a 120 rutas subió ~6.7%.
+- `trimSlash` sin alloc en 404: hecho, prefijos normalizados en `seal()`.
 - Benchmark `/mw-around` con 3 factories + `onResponse`, porque el `/mw`
   actual usa `.before` (pre-handlers).
 

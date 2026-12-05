@@ -149,8 +149,6 @@ otros stacks está en [middleware-factories.md](middleware-factories.md).
 
 ### Performance
 
-- Trie para 100+ rutas.
-- `trimSlash` sin alloc en 404.
 - Headers por TagId y alloc de `seq[Header]` por respuesta; ver
   [headers.md](headers.md) y [parser-serializer.md](parser-serializer.md).
 

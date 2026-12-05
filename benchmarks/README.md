@@ -196,7 +196,7 @@ ONLY=stratus ENDPOINTS="text users mw big" DURATION=3 RUNS=5 ./benchmarks/run.sh
 2. **Fixed-rate / wrk2** para separar throughput de coordinación abierta.
 3. **Headers lazy por TagId**:
    [docs/enhancements/headers.md](../docs/enhancements/headers.md).
-4. **Router**: trie y `trimSlash` sin alloc:
+4. **Router**: trie de dispatch y `trimSlash` sin alloc en 404:
    [docs/enhancements/router.md](../docs/enhancements/router.md).
 5. TLS y JSON parse real.
 

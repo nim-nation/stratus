@@ -281,8 +281,9 @@ La guía de composición del stack vive en [docs/composition.md](docs/compositio
 
 ## Desviaciones respecto de v0.2
 
-- **Router:** scan lineal por segmentos, no trie. La interfaz (`Route`,
-  `Sealed`, manifest) es la misma; el trie es una optimización drop-in.
+- **Router:** trie por segmentos para `dispatch` (hijos estáticos
+  ordenados con búsqueda binaria + un `:param` por nodo). La interfaz
+  (`Route`, `Sealed`, manifest) no cambió.
 - **Middleware:** composición around en `seal()`, `onResponse` por subárbol y
   middleware por ruta. Las fábricas son puras (`{.closure, noSideEffect.}`).
 - **`FaultRenderer`:** es un valor `ref object` con `render`, no un alias de
