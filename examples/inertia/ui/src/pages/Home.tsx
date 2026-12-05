@@ -92,6 +92,31 @@ export default function Home(props: HomeProps) {
           Load more
         </button>
       </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Error pages</h2>
+          <span class="hint">FaultRenderer → Error</span>
+        </div>
+        <p class="hint">
+          A fault under <code>inertiaMiddleware</code> becomes the Error component with the
+          real status, not the Inertia diagnostic modal. A 500 keeps its detail out of the page.
+        </p>
+        <div class="row">
+          <Link href="/users/99" class="button ghost">
+            404 from a handler
+          </Link>
+          <Link href="/admin" class="button ghost">
+            403 forbidden
+          </Link>
+          <Link href="/boom" class="button ghost">
+            500 internal
+          </Link>
+          <a class="button ghost" href="/missing-page">
+            404 full load
+          </a>
+        </div>
+      </section>
     </>
   )
 }

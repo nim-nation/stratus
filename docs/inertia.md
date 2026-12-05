@@ -202,6 +202,50 @@ x.respond(inertiaLocation("https://example.com/login"))
 `redirect` y `inertiaLocation` son valores: el handler sigue teniendo un solo
 terminal.
 
+## Errores y páginas de error
+
+Bajo `inertiaMiddleware`, un `Fault` se convierte en la página `Error` con el
+status real. El cliente recibe `X-Inertia: true` y la pinta como cualquier
+otra página; no aparece el modal de diagnóstico.
+
+```nim
+proc usersShow(x: Exchange) {.passive.} =
+  if not found:
+    x.fail(notFound("user " & $id))   # 404 -> page("Error") con status y detail
+  else:
+    x.respondPage(page("Users/Show").put("user", user))
+```
+
+Un 500 explícito conserva el status y el mensaje seguro, pero no el detalle:
+
+```nim
+x.fail(internal("demo: an intentional fault"))
+# 500, component Error, message Internal Server Error, sin prop detail
+```
+
+La página se puede forzar con un status propio:
+
+```nim
+x.respondPage(page("Error").put("status", 404), status = 404)
+```
+
+`respondPage(..., status = 200)` y `pageResponse(ia, x, p, status)` preservan
+el status en las dos representaciones (JSON para una visita, HTML con el shell
+para una navegación). El componente se configura con `errorComponent` (default
+`"Error"`, vacío apaga el puente) o `withErrorPage(ia, "Error")`.
+
+El fallback 404 del router también pasa por el puente: una URL con typo es una
+página `Error`, no `problem+json`. Para que un subárbol API montado adentro
+del router Inertia conserve su formato, montale su propio renderer con
+`.render(problemJson())`: el puente no pisa un renderer explícito
+(`rendererSet`).
+
+El 409 de versión sigue siendo 409 + `X-Inertia-Location`, sin página. El 413
+de body demasiado grande se responde antes del dispatch y sigue siendo
+`problem+json`. Los detalles, las limitaciones de Nimony con los 500 y el plan
+de request IDs/logging están en
+[inertia-error-handling.md](inertia-error-handling.md).
+
 ## El shell y el SSR
 
 `RootTemplate` es un `ref object` con un `render: proc (ctx: RootContext): string`.
@@ -271,7 +315,8 @@ export NIMONY=$HOME/Development/projects/nimony-src/bin/nimony
 ```
 
 El integration prueba: primera pintura HTML, visita JSON, 409 de versión,
-partial reload, deferred, path params, 404, errores de validación y 303.
+partial reload, deferred, path params, errores de validación, 303 y páginas de
+error (404 de ruta y de handler, 403, 500 sin detalle, HTML y JSON).
 
 ## Limitaciones conocidas
 
@@ -283,11 +328,17 @@ partial reload, deferred, path params, 404, errores de validación y 303.
   y las páginas.
 - `respondPage(p)` necesita que `inertiaMiddleware` esté montado en el
   subárbol; sin el binding responde 500.
-- No hay página de error Inertia: un 404/500 bajo `inertiaMiddleware` sale
-  como `problem+json` sin `X-Inertia`, y el cliente de Inertia muestra su
-  modal de diagnóstico. El contrato propuesto (status en `respondPage`,
-  componente `Error` y fault renderer en el middleware) está en
-  [inertia-error-handling.md](inertia-error-handling.md).
+- Un 413 (body demasiado grande) se responde antes del dispatch, así que sigue
+  siendo `problem+json` aunque la visita sea Inertia.
+- Todavía no hay `requestId` ni logging estructurado del 500. La página oculta
+  el detalle, pero el operador aún no tiene una referencia para correlacionar.
+- Nimony 0.6.5 no puede producir un stack trace en el backend C, y
+  `std/stacktraces` solo camina amd64 en el backend nativo (esta máquina es
+  arm64). Tampoco se pueden atrapar los panics (bounds check, assert): son
+  fatales. Un 500 de la página cubre faults explícitos y `ErrorCode`
+  atrapados, no cualquier defecto. El trace, si algún día existe, va al log,
+  nunca a la página. Ver
+  [inertia-error-handling.md](inertia-error-handling.md#diagnostics-request-ids-logs-and-traces-not-implemented).
 - Nimony 0.6.5: argumentos con nombre con `=`, `App` a nivel de módulo cuando
   el middleware captura, y las props con valor son templates por la
   resolución genérica.

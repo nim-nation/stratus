@@ -8,7 +8,7 @@ import ./harness
 {.feature: "assumeSync".}
 
 func prefixed(prefix: string): FaultRenderer =
-  result = renderer(proc (f: Fault): Response {.closure.} =
+  result = renderer(proc (x: Exchange; f: Fault): Response {.closure.} =
     text(prefix & detailOf(f), statusOf(f)))
 
 proc boom(x: Exchange) {.passive.} =

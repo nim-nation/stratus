@@ -12,12 +12,23 @@ import ../middleware
 import ../types
 import ./request
 import ./config
+import ./faults
 
 func inertiaMiddleware*(ia: Inertia): Middleware =
-  ## Bind the adapter for this request, answer the version handshake and add
-  ## Vary: X-Inertia. The binding happens before next(), so every handler in
-  ## the subtree (and the 409 path itself) sees the same value.
+  ## Bind the adapter for this request, answer the version handshake, add
+  ## Vary: X-Inertia and install the error-page bridge. The binding happens
+  ## before next(), so every handler in the subtree (and the 409 path itself)
+  ## sees the same value.
+  ##
+  ## The bridge is built once here, at seal time, and holds only the adapter.
+  ## It does not capture the exchange, so no reference cycle is created per
+  ## request. It replaces the default renderer only: a route or subtree that
+  ## mounted its own renderer (an API) keeps it.
   let version = ia.version
+  let bridge = ia.errorComponent.len > 0
+  var faults = problemJson()
+  if bridge:
+    faults = inertiaFaults(ia)
   result = proc (next: Handler): Handler {.closure.} =
     result = proc (x: Exchange) {.passive, closure.} =
       x.scope.bindLocal(kInertia, ia)
@@ -29,6 +40,8 @@ func inertiaMiddleware*(ia: Inertia): Middleware =
         addVary(r)
         x.respond(r)
       else:
+        if bridge and not x.rendererSet:
+          x.renderer = faults
         next(x)
         if x.isAnswered:
           addVary(x.pending)

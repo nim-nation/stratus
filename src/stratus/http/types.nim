@@ -131,19 +131,6 @@ type
     of Internal:
       trace*: string
 
-  FaultRenderer* = ref object
-    ## A value that turns a Fault into a Response. Configuration lives in the
-    ## closure it carries, so a renderer is replaceable by mounting. It is a
-    ## value, not a bare closure alias: the config survives, the type is one
-    ## representation, and no passive-proc temporary can lose it.
-    fn: proc (f: Fault): Response {.closure.}
-
-func renderer*(fn: proc (f: Fault): Response {.closure.}): FaultRenderer =
-  FaultRenderer(fn: fn)
-
-proc render*(r: FaultRenderer; f: Fault): Response =
-  r.fn(f)
-
 proc notFound*(what: string): Fault =
   Fault(kind: NotFound, what: what)
 
@@ -200,46 +187,6 @@ proc detailOf*(f: Fault): string =
   of TooMany: "retry after " & $f.retryAfterMs & "ms"
   of TooLarge: "body exceeds " & $f.limit & " bytes"
   of Internal: f.trace
-
-proc escapeJson(s: string): string =
-  result = ""
-  var i = 0
-  while i < s.len:
-    let c = s[i]
-    case c
-    of '"': result.add "\\\""
-    of '\\': result.add "\\\\"
-    of '\n': result.add "\\n"
-    of '\r': result.add "\\r"
-    of '\t': result.add "\\t"
-    else: result.add c
-    inc i
-
-proc q(s: string): string =
-  result = "\"" & escapeJson(s) & "\""
-
-proc field(name, value: string): string =
-  result = q(name) & ":" & q(value)
-
-proc numField(name: string; n: int): string =
-  result = q(name) & ":" & $n
-
-proc problemJson*(): FaultRenderer =
-  ## RFC 9457. The default for an API subtree, and replaceable: nothing in
-  ## the kernel knows this format.
-  result = renderer(proc (f: Fault): Response {.closure.} =
-    let status = statusOf(f)
-    let body = "{" & field("type", "about:blank") & "," &
-               field("title", titleOf(f)) & "," &
-               numField("status", status) & "," &
-               field("detail", detailOf(f)) & "}"
-    result = json(body, status)
-    result.setHeader("Content-Type", "application/problem+json"))
-
-proc faultText*(): FaultRenderer =
-  ## The same Fault, another representation. Used by /internal in the example.
-  result = renderer(proc (f: Fault): Response {.closure.} =
-    result = text(titleOf(f) & ": " & detailOf(f), statusOf(f)))
 
 # --------------------------------------------------------- into response --
 

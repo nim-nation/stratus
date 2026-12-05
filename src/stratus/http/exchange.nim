@@ -37,6 +37,9 @@ type
     pending*: Response
     answered*: bool
     renderer*: FaultRenderer
+    rendererSet*: bool
+      ## True when this request's route or subtree mounted its own renderer.
+      ## A fault bridge installed by a middleware must not overwrite it.
     tags*: HttpTags
 
   # Extractors are values that carry their own name. M3 turns them into the
@@ -47,6 +50,64 @@ type
     name*: string
   Body* = object
     limit*: int
+
+# --------------------------------------------------------------- faults --
+
+type
+  FaultRenderer* = ref object
+    ## A value that turns a Fault into a Response. It receives the request,
+    ## so the representation may depend on it (Accept, locale, protocol
+    ## headers, a request id). Configuration lives in the closure it carries,
+    ## so a renderer is replaceable by mounting. It is a value, not a bare
+    ## closure alias: the config survives, the type is one representation,
+    ## and no passive-proc temporary can lose it.
+    fn: proc (x: Exchange; f: Fault): Response {.closure.}
+
+func renderer*(fn: proc (x: Exchange; f: Fault): Response {.closure.}): FaultRenderer =
+  FaultRenderer(fn: fn)
+
+proc render*(r: FaultRenderer; x: Exchange; f: Fault): Response =
+  r.fn(x, f)
+
+proc escapeJson(s: string): string =
+  result = ""
+  var i = 0
+  while i < s.len:
+    let c = s[i]
+    case c
+    of '"': result.add "\\\""
+    of '\\': result.add "\\\\"
+    of '\n': result.add "\\n"
+    of '\r': result.add "\\r"
+    of '\t': result.add "\\t"
+    else: result.add c
+    inc i
+
+proc q(s: string): string =
+  result = "\"" & escapeJson(s) & "\""
+
+proc field(name, value: string): string =
+  result = q(name) & ":" & q(value)
+
+proc numField(name: string; n: int): string =
+  result = q(name) & ":" & $n
+
+func problemJson*(): FaultRenderer =
+  ## RFC 9457. The default for an API subtree, and replaceable: nothing in
+  ## the kernel knows this format.
+  result = renderer(proc (x: Exchange; f: Fault): Response {.closure.} =
+    let status = statusOf(f)
+    let body = "{" & field("type", "about:blank") & "," &
+               field("title", titleOf(f)) & "," &
+               numField("status", status) & "," &
+               field("detail", detailOf(f)) & "}"
+    result = json(body, status)
+    result.setHeader("Content-Type", "application/problem+json"))
+
+func faultText*(): FaultRenderer =
+  ## The same Fault, another representation. Used by /internal in the example.
+  result = renderer(proc (x: Exchange; f: Fault): Response {.closure.} =
+    result = text(titleOf(f) & ": " & detailOf(f), statusOf(f)))
 
 proc newExchange*(req: Request; scope: Resolver; tags: HttpTags;
                   deadline: Deadline = never; lane = -1): Exchange =
@@ -59,6 +120,7 @@ proc newExchange*(req: Request; scope: Resolver; tags: HttpTags;
     pending: empty(),
     answered: false,
     renderer: problemJson(),
+    rendererSet: false,
     tags: tags)
 
 # ------------------------------------------------------------- answering --
@@ -74,8 +136,16 @@ proc respond*[T: IntoResponse](x: Exchange; v: T) =
   x.respond(v.intoResponse())
 
 proc fail*(x: Exchange; f: Fault) =
+  ## Render through the renderer mounted for this request. A renderer that
+  ## fails must not take the connection down: the fallback is a plain 500,
+  ## still exactly one response.
   if x.answered: return
-  x.respond(x.renderer.render(f))
+  var r: Response
+  try:
+    r = x.renderer.render(x, f)
+  except:
+    r = text("Internal Server Error", 500)
+  x.respond(r)
 
 proc respond*[T: IntoResponse](x: Exchange; r: Result[T, Fault]) =
   ## Interpret a Result at the HTTP boundary: Ok becomes a value, Err becomes

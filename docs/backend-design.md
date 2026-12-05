@@ -197,13 +197,15 @@ type
     of Internal:        trace*: string
 
   FaultRenderer* = ref object                 # valor; config en su closure
-    fn: proc (f: Fault): Response {.closure.}
+    fn: proc (x: Exchange; f: Fault): Response {.closure.}
 
-proc render*(r: FaultRenderer; f: Fault): Response
-proc problemJson*(): FaultRenderer    # RFC 9457; default reemplazable
+proc render*(r: FaultRenderer; x: Exchange; f: Fault): Response
+func problemJson*(): FaultRenderer    # RFC 9457; default reemplazable
 `@
 
 La representación se elige **montando**, no olfateando: `/api` monta `problemJson()`, otro subárbol monta otra cosa. El renderer es un valor (`ref object`) con `render`: captura configuración sin depender de un alias closure y sin H6.
+
+El renderer recibe el `Exchange` para que el formato pueda depender de la request (`Accept`, locale, headers de protocolo). `problemJson` y `faultText` lo ignoran. Por eso `FaultRenderer` vive en `exchange.nim` y no en `types.nim`: necesita el tipo `Exchange`, y el kernel no debe conocer ningún formato en particular. `x.fail(f)` llama `render(x, f)` y cae a un 500 de texto si el renderer falla.
 
 #### IntoResponse
 

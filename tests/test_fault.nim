@@ -1,6 +1,18 @@
 import std/[syncio, strutils]
+import std/http/httpmsg
+import vessel
 import stratus/http/types
+import stratus/http/exchange
 import ./harness
+
+{.feature: "assumeSync".}
+
+var g = newGraph()
+let tags = newHttpTags()
+let x = newExchange(
+  Request(meth: "GET", methodTag: TagId(0'u32), path: "/", query: "",
+          headers: newSeq[Header](), body: "", peer: ""),
+  resolver(g), tags)
 
 # Every kind has a status, a title and a detail.
 let nf = notFound("user 42")
@@ -36,24 +48,24 @@ eqInt(statusOf(it), 500, "internal status")
 eqStr(detailOf(it), "trace-1", "internal detail")
 
 # problemJson: RFC 9457 shape and escaping.
-let r = problemJson().render(iv)
+let r = problemJson().render(x, iv)
 eqInt(r.status, 422, "problem status")
 eqStr(r.headers.get("content-type"), "application/problem+json", "problem content type")
 check(r.data.contains("\"title\":\"Invalid\""), "problem title")
 check(r.data.contains("\"status\":422"), "problem status field")
 check(r.data.contains("id: must be positive"), "problem detail")
 
-let quoted = problemJson().render(invalid("name", "say \"hi\""))
+let quoted = problemJson().render(x, invalid("name", "say \"hi\""))
 check(quoted.data.contains("say \\\"hi\\\""), "problem escapes quotes")
 
-let slashed = problemJson().render(invalid("p", "a\\b"))
+let slashed = problemJson().render(x, invalid("p", "a\\b"))
 check(slashed.data.contains("a\\\\b"), "problem escapes backslash")
 
-let newlined = problemJson().render(invalid("p", "a\nb"))
+let newlined = problemJson().render(x, invalid("p", "a\nb"))
 check(newlined.data.contains("a\\nb"), "problem escapes newline")
 
 # The same Fault, another representation.
-let txt = faultText().render(nf)
+let txt = faultText().render(x, nf)
 eqInt(txt.status, 404, "text renderer status")
 eqStr(txt.data, "Not Found: user 42", "text renderer body")
 eqStr(txt.headers.get("content-type"), "text/plain; charset=utf-8", "text renderer type")

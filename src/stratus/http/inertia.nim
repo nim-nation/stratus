@@ -28,11 +28,13 @@
 import ./inertia/request
 import ./inertia/props
 import ./inertia/config
+import ./inertia/faults
 import ./inertia/page
 import ./inertia/middleware
 
 export request
 export props
 export config
+export faults
 export page
 export middleware

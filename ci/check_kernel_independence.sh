@@ -1,0 +1,50 @@
+#!/bin/sh
+# The kernel is usable on its own. stratus/http/inertia is an optional module
+# of the layer: a program that imports types, exchange and router must compile
+# with only src + vessel (no jot, no inertia) and keep the default
+# problem+json renderer. This guards the layering as the Inertia work lands.
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+nimony=${NIMONY:-nimony}
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/stratus-kernel.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+cat > "$tmp/kernel.nim" <<'EOF'
+import std/syncio
+import std/http/httpmsg
+import vessel
+import stratus/http/types
+import stratus/http/exchange
+import stratus/http/router
+
+var g = newGraph()
+let x = newExchange(
+  Request(meth: "GET", methodTag: TagId(0'u32), path: "/", query: "",
+          headers: newSeq[Header](), body: "", peer: ""),
+  resolver(g), newHttpTags())
+let r = problemJson().render(x, internal("x"))
+if r.status != 500:
+  echo "wrong status"
+  quit 1
+echo r.status
+EOF
+
+if ! "$nimony" c -r -p:"$root/src" -p:"$root/../vessel/src" "$tmp/kernel.nim" >"$tmp/out" 2>&1; then
+  echo "kernel-independence: FAIL (kernel did not compile without jot)"
+  cat "$tmp/out"
+  exit 1
+fi
+if [ "$(tail -n 1 "$tmp/out")" != "500" ]; then
+  echo "kernel-independence: FAIL (problemJson did not answer 500)"
+  cat "$tmp/out"
+  exit 1
+fi
+
+for f in types exchange router json middleware; do
+  if grep -nE '^[[:space:]]*(import|export).*inertia' "$root/src/stratus/http/$f.nim" >/dev/null 2>&1; then
+    echo "kernel-independence: FAIL (kernel module $f.nim imports inertia)"
+    exit 1
+  fi
+done
+
+echo "kernel-independence: ok"

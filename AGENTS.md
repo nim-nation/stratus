@@ -53,12 +53,31 @@
   plugs in there; keep `RootContext` stable.
 - The toolchain must carry `std/json`'s `export nifcore` and public
   `readError` (jot needs them). Use a nimony-src checkout until it lands.
-- Error pages are not implemented yet: a 404/500 under `inertiaMiddleware`
-  reaches `problemJson` without `X-Inertia`, so the Inertia client shows its
-  diagnostic modal. The proposed contract (status-aware `respondPage`, an
-  `Error` component, and a fault renderer installed by the middleware) is in
-  `docs/inertia-error-handling.md`. Do not paper over it with client-side
-  `onHttpException` suppression.
+- Error pages are implemented: a fault under `inertiaMiddleware` becomes the
+  adapter's `errorComponent` (default `"Error"`) with the real status and
+  `X-Inertia: true`; a full navigation gets the same page as HTML.
+  `inertiaFaults(ia)` is the renderer, built once in the middleware factory.
+  Do not paper over a bad response with client-side `onHttpException`
+  suppression. Contract and limits: `docs/inertia-error-handling.md`.
+- The fault bridge only replaces the default renderer: `Router.render` sets
+  `rendererSet`, and `inertiaMiddleware` checks `x.rendererSet`. A mounted
+  API subtree keeps its `problemJson`; do not remove the flag to "simplify".
+- A `FaultRenderer` receives the `Exchange` (`fn(x, f)`) and lives in
+  `exchange.nim`. Do not capture `x` in a renderer stored on `x`: that is a
+  reference cycle, and the default `atomicArc` does not collect it.
+  `ci/check_kernel_independence.sh` keeps the kernel compilable without jot or
+  Inertia.
+- Nimony 0.6.5 cannot produce a stack trace on the C backend, and
+  `std/stacktraces` only walks amd64 on the native backend. Panics (bounds
+  checks, asserts) are fatal and cannot become a 500 page. Never put a trace
+  or `$e` in a 500 response; the page hides `detail` for 500s. Request IDs
+  and structured logging are still pending; see
+  `docs/inertia-error-handling.md` ("Diagnostics").
+- `hello` resolves `"Error"` to a layout-less component
+  (`ui/src/views/hello-error.tsx`) because `Layout` links to routes that
+  minimal server does not mount. `app` and `styled` use
+  `ui/src/pages/Error.tsx` with `Layout`. Keep every entry able to resolve
+  its `errorComponent`.
 - `examples/inertia/demo.nim` is the shared route surface for `app` and
   `styled`. `hello` has its own minimal entry (`ui/src/views/hello.tsx`).
   Keep the routes and the UI links in sync.

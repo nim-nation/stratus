@@ -146,6 +146,23 @@ block emptyComponent:
   let x = drive(ia, page(""), inertiaHeaders)
   eqInt(x.pending.status, 500, "empty component is internal")
 
+block pageStatus:
+  let x = newExchange(mkReq(inertiaHeaders, "/missing", ""), resolver(g), tags)
+  respondPage(x, ia, page("Error").put("status", 404), status = 404)
+  eqInt(x.pending.status, 404, "status json status")
+  eqStr(x.pending.headers.get("X-Inertia"), "true", "status json page")
+  var doc = parseJson(x.pending.data)
+  eqStr(doc{"component"}.getStr(), "Error", "status json component")
+  eqInt(doc{"props"}{"status"}.getInt(), 404, "status json prop")
+
+  let h = newExchange(mkReq(@[], "/missing", ""), resolver(g), tags)
+  respondPage(h, ia, page("Error"), status = 404)
+  eqInt(h.pending.status, 404, "status html status")
+  check(h.pending.headers.get("Content-Type").contains("text/html"),
+        "status html content type")
+  check(h.pending.data.contains("\"component\":\"Error\""),
+        "status html page")
+
 block noErrors:
   let x = drive(ia, page("Home").put("a", 1), inertiaHeaders)
   var doc = parseJson(x.pending.data)

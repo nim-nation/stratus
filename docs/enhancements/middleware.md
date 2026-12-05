@@ -102,15 +102,19 @@ solo para construir esa ruta con su propia cadena.
 ```nim
 type
   FaultRenderer* = ref object
-    fn: proc (f: Fault): Response {.closure.}
+    fn: proc (x: Exchange; f: Fault): Response {.closure.}
 
-func renderer*(fn: proc (f: Fault): Response {.closure.}): FaultRenderer
-proc render*(r: FaultRenderer; f: Fault): Response
+func renderer*(fn: proc (x: Exchange; f: Fault): Response {.closure.}): FaultRenderer
+proc render*(r: FaultRenderer; x: Exchange; f: Fault): Response
 ```
 
 `problemJson()` y `faultText()` devuelven `FaultRenderer`. Un renderer con
 configuración captura lo que necesite en `fn`; no depende de un alias closure
-ni de H6. `x.fail(f)` hace `x.respond(x.renderer.render(f))`.
+ni de H6. Recibe el `Exchange`, así que puede mirar `Accept`, locale o los
+headers de la request; los renderers puros lo ignoran. `x.fail(f)` hace
+`x.respond(x.renderer.render(x, f))` y cae a un 500 de texto si el renderer
+falla. `rendererSet` marca un renderer montado explícitamente: un puente de
+fallback (por ejemplo el de Inertia) solo reemplaza el default.
 
 ## Tests
 

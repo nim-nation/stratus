@@ -8,13 +8,13 @@ smaller: it has its own entry with one page and no navigation.
 | Example | Port | Entry | What it shows |
 |---|---|---|---|
 | `hello` | 18080 | `/src/views/hello.tsx` | The smallest page: one handler, one component, the default shell |
-| `app` | 8080 | `/src/views/app.tsx` | Shared props, flash, validation errors, a deferred prop, a merged feed, a once prop, path params and a 303 |
+| `app` | 8080 | `/src/views/app.tsx` | Shared props, flash, validation errors, a deferred prop, a merged feed, a once prop, path params, a 303 and error pages (404/403/500) |
 | `styled` | 18082 | `/src/views/app.tsx` | The same routes and UI, with a custom `RootTemplate` (the static-SSR seam) |
 
 The shared demo data and handlers live in `examples/inertia/demo.nim`:
-`demoHome`, `usersIndex`, `usersShow`, `subscribeForm`, `subscribe` and
-`demoRoutes`. `app` and `styled` only supply their own `home` (message and
-title) and their shell.
+`demoHome`, `usersIndex`, `usersShow`, `subscribeForm`, `subscribe`,
+`demoDenied`, `demoFailure` and `demoRoutes`. `app` and `styled` only supply
+their own `home` (message and title) and their shell.
 
 ## The adapter lives in the middleware
 
@@ -92,4 +92,30 @@ curl -s -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
 curl -i -X POST -H 'Content-Type: application/json' \
   -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
   -d '{"name":"Ada","email":"ada@example.com"}' localhost:8080/subscribe
+
+# error pages: a handler 404 is the Error component with the real status
+curl -i -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:8080/users/99
+
+# a 403 and a 500 page (the 500 hides its detail)
+curl -i -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:8080/admin
+curl -i -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:8080/boom
+
+# a typo URL, full navigation: the branded HTML shell with status 404
+curl -i localhost:8080/nope
 ```
+
+## Error pages
+
+`app` and `styled` serve `ui/src/pages/Error.tsx` (with `Layout`): a
+fault under `inertiaMiddleware` keeps its status (404/403/500) and renders
+the component like any page. The Home page links to all three cases plus a
+missing route. `hello` resolves the same component name to
+`ui/src/views/hello-error.tsx`, which has no Layout because the minimal
+server does not mount `/users` or `/subscribe`.
+
+The renderer is `inertiaFaults(ia)`, built once and installed only when the
+route has not mounted its own renderer. An API subtree inside the app keeps
+`problemJson()` with `.render(problemJson())`. See
+[the error-page contract](../../docs/inertia-error-handling.md) for the
+Nimony limits (no stack traces; panics are fatal) and the deferred request ID
+work.

@@ -106,6 +106,15 @@ proc subscribe*(x: Exchange) {.passive.} =
   else:
     x.respondPage(p)
 
+proc demoDenied*(x: Exchange) {.passive.} =
+  ## A page-level 403: the error bridge renders it as the Error component.
+  x.fail(forbidden("the demo hides this page"))
+
+proc demoFailure*(x: Exchange) {.passive.} =
+  ## A page-level 500. The page shows the status and a safe message; the
+  ## detail ("demo: an intentional fault") stays out of the response.
+  x.fail(internal("demo: an intentional fault"))
+
 proc demoRoutes*(home: Handler): Router =
   ## The full demo surface. `home` is the only route each example owns.
   result = routes()
@@ -114,3 +123,5 @@ proc demoRoutes*(home: Handler): Router =
     .get("/users/:id", usersShow)
     .get("/subscribe", subscribeForm)
     .post("/subscribe", subscribe)
+    .get("/admin", demoDenied)
+    .get("/boom", demoFailure)

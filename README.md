@@ -13,11 +13,11 @@ con una frontera interna; el DI vive en **`vessel`**, el paquete standalone.
 |---|---|---|
 | `vessel` | ✅ M0 | DI standalone: `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `LocalKey[T]` para contexto por request, `child`, `override`, `seal()` con ciclos y claves faltantes |
 | `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream/upgrade), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, middleware around/`onResponse` por subárbol y por ruta |
-| `stratus/http/inertia` | ✅ M4 | Servidor Inertia v3: página inicial, `X-Inertia`, 409 de versión, 303, partial reloads, errores/flash, deferred, merge/prepend/deepMerge y once |
+| `stratus/http/inertia` | ✅ M4 | Servidor Inertia v3: página inicial, `X-Inertia`, 409 de versión, 303, partial reloads, errores/flash, deferred, merge/prepend/deepMerge, once y páginas de error (`Error` con el status real) |
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | H1/H2 ya no bloquean; H5 sigue bloqueando el azúcar de aridad. La composición HTTP vive en `stratus/http` |
 
-Tests: **382 checks unitarios** en 24 archivos + integración real con `curl`
+Tests: **435 checks unitarios** en 25 archivos + integración real con `curl`
 (router e Inertia). El DI tiene **69 checks** en `vessel/tests`.
 Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
 express, elysia y fastapi).
@@ -261,9 +261,15 @@ let app = stratus(g)
 El middleware bindea el adapter en el scope de la request y monta el
 handshake de versión y el `Vary`. `x.respondPage(p)` elige HTML
 (navegación) o JSON (visita Inertia) con el mismo page object;
-`respondPage(ia, p)` queda como forma pura para tests. Los ejemplos están en
-`examples/inertia/{hello,styled,app}` y la UI (Solid 2 + drift) en
-`examples/inertia/ui`.
+`respondPage(ia, p)` queda como forma pura para tests.
+
+Un `Fault` bajo el middleware se renderiza como el componente `Error` con el
+status real (404/403/500), así que el cliente no abre su modal de diagnóstico;
+un 500 oculta el detalle. `inertiaFaults(ia)` es el renderer, se arma una vez
+al sellar y no pisa un `.render(...)` explícito de un subárbol API
+(`rendererSet`). Los ejemplos están en `examples/inertia/{hello,styled,app}`
+y la UI (Solid 2 + drift) en `examples/inertia/ui`; la guía de errores es
+[docs/inertia-error-handling.md](docs/inertia-error-handling.md).
 
 ## La costura
 

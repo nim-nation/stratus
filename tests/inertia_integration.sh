@@ -83,5 +83,38 @@ echo "$headers" | tr -d '\r' | grep -qi '^location: /?welcome=Ada' || fail "redi
 body=$(visit "$base/?welcome=Ada")
 echo "$body" | grep -q '"flash":{"success":"Welcome, Ada."}' || fail "flash"
 
-rm -f "$root/nimcache/inertia-it.html" "$root/nimcache/inertia-it.json"
+# 10. Error pages: a fault becomes the Error component with the real status.
+# A 500 hides its detail; a full navigation gets the same page as HTML.
+body=$(visit "$base/users/99")
+echo "$body" | grep -q '"component":"Error"' || fail "404 error page component"
+echo "$body" | grep -q '"status":404' || fail "404 error page status"
+echo "$body" | grep -q '"detail":"user 99"' || fail "404 error page detail"
+echo "$body" | grep -q '"component":"Users/Show"' && fail "404 leaked the page"
+
+body=$(visit "$base/admin")
+echo "$body" | grep -q '"component":"Error"' || fail "403 error page"
+echo "$body" | grep -q '"status":403' || fail "403 error page status"
+
+headers=$(curl -sS -D - -o "$root/nimcache/inertia-it-500.json" --max-time 3 \
+  -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' "$base/boom")
+echo "$headers" | tr -d '\r' | grep -q '^HTTP/1.1 500' || fail "500 status"
+echo "$headers" | tr -d '\r' | grep -qi '^x-inertia: true' || fail "500 x-inertia"
+grep -q '"component":"Error"' "$root/nimcache/inertia-it-500.json" || fail "500 error page"
+grep -q '"message":"Internal Server Error"' "$root/nimcache/inertia-it-500.json" || fail "500 message"
+grep -q 'intentional fault' "$root/nimcache/inertia-it-500.json" && fail "500 leaked its detail"
+grep -q '"detail"' "$root/nimcache/inertia-it-500.json" && fail "500 has a detail prop"
+
+# A typo URL, full navigation: the branded HTML shell with status 404.
+headers=$(curl -sS -D - -o "$root/nimcache/inertia-it-nope.html" --max-time 3 "$base/nope")
+echo "$headers" | tr -d '\r' | grep -q '^HTTP/1.1 404' || fail "html 404 status"
+echo "$headers" | tr -d '\r' | grep -qi '^content-type: text/html' || fail "html 404 type"
+grep -q 'data-page="app"' "$root/nimcache/inertia-it-nope.html" || fail "html 404 shell"
+grep -q '"component":"Error"' "$root/nimcache/inertia-it-nope.html" || fail "html 404 page"
+
+# The same typo URL during an Inertia visit: a JSON page, not problem JSON.
+body=$(visit "$base/nope")
+echo "$body" | grep -q '"component":"Error"' || fail "visit 404 component"
+echo "$body" | grep -q '"status":404' || fail "visit 404 status"
+
+rm -f "$root/nimcache/inertia-it.html" "$root/nimcache/inertia-it.json" "$root/nimcache/inertia-it-500.json" "$root/nimcache/inertia-it-nope.html"
 echo "inertia integration: ok"

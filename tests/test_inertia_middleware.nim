@@ -81,9 +81,18 @@ block missingRoute:
   let x = drive(@[("X-Inertia", "true"), ("X-Inertia-Version", "v1")], "/nope")
   eqInt(x.pending.status, 404, "missing route status")
   eqStr(x.pending.headers.get("Vary"), "X-Inertia", "missing route vary")
+  eqStr(x.pending.headers.get("X-Inertia"), "true", "missing route is a page")
+  check(x.pending.data.contains("\"component\":\"Error\""),
+        "missing route renders the error component")
 
 block noVersionConfigured:
   let free = inertia(title = "App")
   eqStr(free.version, "", "version disabled")
+
+block errorComponent:
+  let plain = inertia(title = "App")
+  eqStr(plain.errorComponent, "Error", "error component default")
+  let custom = inertia(title = "App").withErrorPage("Boom")
+  eqStr(custom.errorComponent, "Boom", "error component replaced")
 
 finish()

@@ -271,34 +271,37 @@ proc shellHtml*(ia: Inertia; x: Exchange; p: Page; body: string): string =
                         pageJson: scriptSafe(body))
   result = ia.root.render(ctx)
 
-proc respondPage*(x: Exchange; ia: Inertia; p: Page) =
-  ## The pure terminal: an Inertia visit gets JSON; a browser navigation gets
-  ## the shell with the same page object embedded. Tests and code that
-  ## already holds the adapter use this form.
-  if p.component.len == 0:
-    x.fail(internal("inertia: the page has no component"))
-    return
+proc pageResponse*(ia: Inertia; x: Exchange; p: Page; status = 200): Response =
+  ## One page, two representations, one status. The fault renderer uses this
+  ## directly; respondPage is the exchange-first wrapper around it.
   let info = requestInfo(x)
   let body = pageJson(ia, x, p, info)
   if info.isInertia:
-    var r = json(body)
-    r.headers.setHeader("X-Inertia", "true")
-    addVary(r)
-    x.respond(r)
+    result = json(body, status)
+    result.headers.setHeader("X-Inertia", "true")
   else:
-    var r = text(shellHtml(ia, x, p, body))
-    r.headers.setHeader("Content-Type", "text/html; charset=utf-8")
-    addVary(r)
-    x.respond(r)
+    result = text(shellHtml(ia, x, p, body), status)
+    result.headers.setHeader("Content-Type", "text/html; charset=utf-8")
+  addVary(result)
 
-proc respondPage*(x: Exchange; p: Page) =
+proc respondPage*(x: Exchange; ia: Inertia; p: Page; status = 200) =
+  ## The pure terminal: an Inertia visit gets JSON; a browser navigation gets
+  ## the shell with the same page object embedded. status is preserved for
+  ## both; errors are pages like any other. Tests and code that already holds
+  ## the adapter use this form.
+  if p.component.len == 0:
+    x.fail(internal("inertia: the page has no component"))
+    return
+  x.respond(pageResponse(ia, x, p, status))
+
+proc respondPage*(x: Exchange; p: Page; status = 200) =
   ## The handler terminal. It reads the adapter the middleware bound into the
   ## request scope, then delegates to the pure form. This mirrors x.fail(f):
   ## the handler supplies the value, the mounted middleware supplies the
   ## renderer. A missing binding is a wiring error, not a request outcome.
   case x.scope.local(kInertia)
   of Ok(ia):
-    respondPage(x, ia, p)
+    respondPage(x, ia, p, status)
   of Err(e):
     x.fail(internal("inertia: adapter not bound; mount inertiaMiddleware(ia) (" &
                     $e & ")"))

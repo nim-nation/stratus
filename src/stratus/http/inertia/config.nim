@@ -45,6 +45,9 @@ type
     entry*: string
     root*: RootTemplate
     shared*: seq[SharedProp]
+    errorComponent*: string
+      ## The component a fault renders as a page. Empty disables the bridge
+      ## and leaves the subtree's FaultRenderer in charge.
 
 ## The request-scoped binding the middleware writes and respondPage reads.
 ## Exported so tests can bind an adapter without mounting the middleware.
@@ -101,12 +104,16 @@ proc defaultRoot*(): RootTemplate =
 
 proc inertia*(version = ""; title = ""; id = "app";
               entry = "/src/views/app.tsx";
-              shared: seq[SharedProp] = @[]): Inertia =
+              shared: seq[SharedProp] = @[];
+              errorComponent = "Error"): Inertia =
   ## Build the adapter. version is the asset version the client echoes back
   ## in X-Inertia-Version; leave it empty to disable the 409 handshake.
+  ## errorComponent is the page a fault renders as; leave it empty when the
+  ## entry cannot resolve that component.
   ## The default shell is defaultRoot(); replace it with withRoot().
   result = Inertia(version: version, title: title, id: id, entry: entry,
-                   root: defaultRoot(), shared: shared)
+                   root: defaultRoot(), shared: shared,
+                   errorComponent: errorComponent)
 
 proc withRoot*(ia: Inertia; root: RootTemplate): Inertia =
   ## Swap the HTML shell, the same way Router swaps a FaultRenderer. The
@@ -117,6 +124,12 @@ proc withRoot*(ia: Inertia; root: RootTemplate): Inertia =
 proc withShared*(ia: Inertia; shared: seq[SharedProp]): Inertia =
   ## Replace the shared-prop set. Kept separate so inertia() stays one call.
   ia.shared = shared
+  result = ia
+
+proc withErrorPage*(ia: Inertia; component: string): Inertia =
+  ## Swap the error component, the same way withRoot swaps the shell.
+  ## An empty name disables the error-page bridge.
+  ia.errorComponent = component
   result = ia
 
 proc shared*(name: string; write: SharedWriter): SharedProp =

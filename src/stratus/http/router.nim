@@ -21,6 +21,7 @@ type
     middleware*: seq[Middleware]
     entry*: Handler
     renderer*: FaultRenderer
+    rendererSet*: bool
 
   RouteInfo* = object
     meth*: string
@@ -66,6 +67,7 @@ type
     middleware*: seq[Middleware]
     mounts*: seq[(string, Router)]
     renderer*: FaultRenderer
+    rendererSet*: bool
 
   App* = ref object
     graph*: Graph
@@ -89,7 +91,7 @@ type
     ## One fallback chain per mounted prefix (root "" included): an
     ## unmatched 404 still runs the middleware and the renderer of the
     ## subtree that owns the path.
-    fallbacks*: seq[(string, FaultRenderer, Handler)]
+    fallbacks*: seq[(string, FaultRenderer, bool, Handler)]
     ## Segment trie over `routes`: static children sorted, one :param child.
     trie: seq[TrieNode]
 
@@ -173,7 +175,8 @@ proc `$`*(e: SealError): string =
 # -------------------------------------------------------------- router --
 
 proc routes*(): Router =
-  Router(entries: @[], middleware: @[], mounts: @[], renderer: problemJson())
+  Router(entries: @[], middleware: @[], mounts: @[], renderer: problemJson(),
+         rendererSet: false)
 
 proc before*(r: Router; h: Handler): Router =
   ## A pre-handler: it runs before the rest and can answer to stop the chain.
@@ -192,7 +195,10 @@ proc onResponse*(r: Router; f: ResponseFilter): Router =
 
 proc render*(r: Router; f: FaultRenderer): Router =
   ## A renderer is mounted, not sniffed: this subtree speaks this format.
+  ## rendererSet marks the choice, so a fault bridge mounted by a middleware
+  ## (Inertia, content negotiation) only replaces the default.
   r.renderer = f
+  r.rendererSet = true
   result = r
 
 proc mount*(r: Router; prefix: string; sub: Router): Router =
@@ -203,7 +209,8 @@ proc addRoute(r: Router; meth: string; mt: TagId; path: string; h: Handler;
               mws: seq[Middleware]): Router =
   r.entries.add Route(meth: meth, methodTag: mt, pattern: path,
                       segments: splitPath(path), handler: h,
-                      middleware: mws, entry: h, renderer: problemJson())
+                      middleware: mws, entry: h, renderer: problemJson(),
+                      rendererSet: false)
   result = r
 
 proc get*(r: Router; path: string; h: Handler): Router =
@@ -293,7 +300,7 @@ proc miss(x: Exchange) {.passive.} =
 
 proc flatten(r: Router; prefix: string; inherited: seq[Middleware];
              acc: var seq[Route];
-             fallbacks: var seq[(string, FaultRenderer, Handler)]) =
+             fallbacks: var seq[(string, FaultRenderer, bool, Handler)]) =
   var mw = inherited
   var i = 0
   while i < r.middleware.len:
@@ -301,10 +308,12 @@ proc flatten(r: Router; prefix: string; inherited: seq[Middleware];
     inc i
 
   let rend = r.renderer
+  let rendSet = r.rendererSet
   # Every prefix gets a fallback, root included: an unmatched path still
   # runs the middleware of the subtree that owns it. The prefix is stored
-  # normalized, once, so an unmatched 404 only compares.
-  fallbacks.add (trimSlash(prefix), rend, chain(miss, mw))
+  # normalized, once, so an unmatched 404 only compares. The explicit flag
+  # travels with the renderer so a bridge cannot override a mounted format.
+  fallbacks.add (trimSlash(prefix), rend, rendSet, chain(miss, mw))
 
   i = 0
   while i < r.entries.len:
@@ -324,7 +333,8 @@ proc flatten(r: Router; prefix: string; inherited: seq[Middleware];
       handler: rt.handler,
       middleware: routeMw,
       entry: entry,
-      renderer: rend)
+      renderer: rend,
+      rendererSet: rendSet)
     inc i
 
   i = 0
@@ -414,7 +424,7 @@ proc seal*(a: App): Result[Sealed, SealError] =
       SealError(kind: seDependency, dependency: e))
   of Ok(g):
     var flat: seq[Route] = @[]
-    var fallbacks: seq[(string, FaultRenderer, Handler)] = @[]
+    var fallbacks: seq[(string, FaultRenderer, bool, Handler)] = @[]
     flatten(a.router, "", @[], flat, fallbacks)
     case validateRoutes(flat)
     of Err(e):
@@ -568,8 +578,9 @@ proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
     # CORS, logging and security headers must see it too.
     let fi = s.fallbackIndex(x.req.path)
     x.renderer = s.fallbacks[fi][1]
+    x.rendererSet = s.fallbacks[fi][2]
     x.params = @[]
-    s.fallbacks[fi][2](x)
+    s.fallbacks[fi][3](x)
     return
 
   let rt = s.routes[idx]
@@ -578,6 +589,7 @@ proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
   discard matchPath(rt.segments, x.req.path, params)
   x.params = params
   x.renderer = rt.renderer
+  x.rendererSet = rt.rendererSet
   rt.entry(x)
   if not x.isAnswered:
     x.fail(notFound(x.methodName() & " " & x.req.path))
@@ -585,7 +597,18 @@ proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
 proc answer*(s: Sealed; x: Exchange) {.passive.} =
   ## Dispatch, turning an unhandled error into a 500. serveConn keeps only
   ## connection-level errors; a handler bug must still answer.
+  ##
+  ## Two arms on purpose: an ErrorCode carries its name, and a catchable ref
+  ## exception is still turned into a 500. Panics (bounds checks, asserts)
+  ## are fatal in Nimony 0.6.5 before this point and cannot be caught here.
+  ## The page hides the detail for 500s; the string is for the log and for
+  ## API problem+json, never a stack trace.
+  var code = ""
   try:
     s.dispatch(x)
   except ErrorCode as e:
-    x.fail(internal($e))
+    code = $e
+  except:
+    code = "handler defect"
+  if code.len > 0:
+    x.fail(internal(code))
