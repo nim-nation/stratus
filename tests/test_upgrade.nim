@@ -30,6 +30,7 @@ proc awaitFlag(flag: var int; name: string) =
 
 proc wsHandler(x: Exchange) {.passive.} =
   assert x.req.peer.len > 0, "the request must carry the peer address"
+  assert x.req.version == "HTTP/1.1", "the request must carry the version"
   var r = upgrade("websocket")
   r.setHeader("Upgrade", "websocket")
   r.setHeader("Connection", "Upgrade")
