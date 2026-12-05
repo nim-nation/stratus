@@ -135,12 +135,11 @@ otros stacks está en [middleware-factories.md](middleware-factories.md).
 
 ### Correctitud
 
-- **Middleware de app en 404 no matcheados.** La cadena se compone por ruta;
-  un path que no matchea va directo a `x.fail` y no pasa por el `around` ni
-  por `onResponse` de la app. Ver [roadmap.md](roadmap.md).
-- **Rutas duplicadas silenciosas.** `seal()` no valida `(método, path)`.
-- **Excepción sin 500.** `serveConn` atrapa y cierra; ver
-  [observability.md](observability.md).
+- ~~**Middleware de app en 404 no matcheados.**~~ Hecho: el 404 corre la
+  cadena del subárbol. Ver [roadmap.md](roadmap.md).
+- ~~**Rutas duplicadas silenciosas.**~~ Hecho: `seal()` devuelve `SealError`.
+- **Excepción sin 500.** `answer()` responde 500; falta el test con un error
+  de runtime no tipado. Ver [observability.md](observability.md).
 
 ### API
 

@@ -49,4 +49,5 @@ Medido (5 runs, stratus solo): text +0.6% / p99 −6.2%; users +1.7% / p99
 ## Estado
 
 Middleware around, `onResponse` y middleware por ruta implementados y
-testeados. El trie y `trimSlash` quedan para la próxima.
+testeados. El 404 no matcheado ya pasa por la cadena del subárbol y
+`seal()` valida duplicados; el trie y `trimSlash` quedan para la próxima.

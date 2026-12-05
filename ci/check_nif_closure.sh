@@ -1,8 +1,7 @@
 #!/bin/sh
-# The layer boundary: compile a probe that imports only stratus/dep (the
-# shim over vessel) and read the compiler's own dependency graph. If the
-# closure reaches http, serve, siphon or breeze, the "core knows no HTTP"
-# invariant is broken.
+# The layer boundary: compile a probe that imports only vessel and read
+# the compiler's own dependency graph. If the closure reaches http, serve,
+# siphon or breeze, the "core knows no HTTP" invariant is broken.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 nimony=${NIMONY:-nimony}
@@ -10,7 +9,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/stratus-dep.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 cat > "$tmp/probe.nim" <<'EOF'
-import stratus/dep
+import vessel
 let g = newGraph()
 discard g.len
 EOF

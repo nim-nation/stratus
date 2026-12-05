@@ -13,6 +13,8 @@ proc userH(x: Exchange) {.passive.} = x.respond(text("user " & x.pathParam("id")
 proc postH(x: Exchange) {.passive.} =
   x.respond(text(x.pathParam("id") & "/" & x.pathParam("post")))
 proc fileH(x: Exchange) {.passive.} = x.respond(text("file " & x.pathParam("name")))
+proc leakXH(x: Exchange) {.passive.} = x.respond(text("x " & x.pathParam("id")))
+proc leakYH(x: Exchange) {.passive.} = x.respond(text("y " & x.pathParam("name")))
 
 var g = newGraph()
 let tags = newHttpTags()
@@ -21,7 +23,9 @@ let app = stratus(g).mount("/", routes()
   .get("/users", usersH)
   .get("/users/:id", userH)
   .get("/users/:id/posts/:post", postH)
-  .get("/files/:name", fileH))
+  .get("/files/:name", fileH)
+  .get("/leak/:id/x", leakXH)
+  .get("/leak/:name", leakYH))
 
 proc sealOrDie(a: App): Sealed =
   case a.seal()
@@ -45,6 +49,11 @@ eqStr(drive(sealed, "GET", "/files/a.txt").pending.data, "file a.txt", "file par
 
 # Trailing slash is the same route: splitPath ignores empty segments.
 eqStr(drive(sealed, "GET", "/users/").pending.data, "users", "trailing slash")
+
+# A failed match attempt must not leave params for the next route.
+let leak = drive(sealed, "GET", "/leak/7")
+eqStr(leak.pending.data, "y 7", "later route matched")
+eqInt(leak.params.len, 1, "no leaked params")
 
 # Misses.
 eqInt(drive(sealed, "GET", "/nope").pending.status, 404, "unknown path")

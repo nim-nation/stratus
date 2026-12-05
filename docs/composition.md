@@ -6,7 +6,7 @@ una frase: datos que fluyen, un solo terminal HTTP.
 ## Principio
 
 - **Datos value-first**: `q.findOne(User, db)`, `r.toFault()`.
-- **HTTP Exchange-first**: `x.dep(k)`, `x.respondJson(result)`.
+- **HTTP Exchange-first**: `x.resolve(k)`, `x.respondJson(result)`.
 - **Un solo terminal**: el handler termina en `respond` o `respondJson`.
 - **El `Result` vive hasta el borde**: no hay `must`/`unwrap` en el medio.
 - **Cálculo y efecto separados**: la query produce un `let`; el `respond` es
@@ -20,7 +20,7 @@ El sujeto cambia una sola vez, y a propósito: el pipeline de datos termina y el
 ```nim
 proc getUser(x: Exchange) {.passive.} =
   let id = Query[int](name: "id").get(x)
-  let db = x.dep(kDb)
+  let db = x.resolve(kDb)
   let u = db.query(users).where(users.id == id).findOne(User, db)
   x.respondJson(u)
 ```

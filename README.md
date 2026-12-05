@@ -4,20 +4,18 @@ Backend para **Nimony 0.6.5**. Sin templates, sin SQL/DB, sin `async`/`await`.
 El documento de diseño es [docs/backend-design.md](docs/backend-design.md) (v0.3).
 
 Es **un solo paquete** (`stratus.nimble`). `http` y `serve` son módulos
-con una frontera interna; `stratus/dep` es un shim de compatibilidad sobre
-**`vessel`**, el paquete DI standalone.
+con una frontera interna; el DI vive en **`vessel`**, el paquete standalone.
 
 ## Estado
 
 | Capa | Estado | Qué hay |
 |---|---|---|
 | `vessel` | ✅ M0 | DI standalone: `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `child`, `override`, `seal()` con ciclos y claves faltantes |
-| `stratus/dep` | ✅ | Shim de compatibilidad: reexporta `vessel`; se elimina en 1.0 |
 | `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream/upgrade), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, middleware around/`onResponse` por subárbol y por ruta |
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | H1/H2 ya no bloquean; H5 sigue bloqueando el azúcar de aridad. La composición HTTP vive en `stratus/http` |
 
-Tests: **198 checks unitarios** en 17 archivos + integración real con `curl`.
+Tests: **226 checks unitarios** en 18 archivos + integración real con `curl`.
 El DI tiene **54 checks** en `vessel/tests`.
 Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
 express, elysia y fastapi).
@@ -30,7 +28,6 @@ stratus/
   stratus.nimble                   # un solo paquete
   nimony.paths                     # src + ../vessel/src
   src/stratus.nim                  # umbrella: import stratus
-  src/stratus/dep.nim              # shim de compatibilidad -> vessel
   src/stratus/http.nim             # umbrella de la capa
   src/stratus/http/types.nim       # Headers, Response, Fault, IntoResponse
   src/stratus/http/exchange.nim    # Request, Exchange, extractores, costura
@@ -274,12 +271,11 @@ Los tests de HTTP están granularizados por área: `test_headers`,
 `test_router_route_middleware`, `test_renderer_closure`, `test_seam` y
 `test_acceptance_router`.
 La guía de composición del stack vive en [docs/composition.md](docs/composition.md). El DI vive en
-`../vessel/tests`; `test_dep_compat` verifica que `stratus/dep` reexporta
-exactamente los mismos tipos de `vessel`. El harness es `tests/harness.nim`.
+`../vessel/tests`. El harness es `tests/harness.nim`.
 
-- `check_nif_closure.sh`: compila un probe que solo importa `stratus/dep`
-  (el shim sobre `vessel`) y lee el `--depfile` del compilador; falla si la
-  clausura toca `http`/`serve`, `siphon` o `breeze`.
+- `check_nif_closure.sh`: compila un probe que solo importa `vessel` y lee
+  el `--depfile` del compilador; falla si la clausura toca `http`/`serve`,
+  `siphon` o `breeze`.
 - `check_middleware_purity.sh`: compila fábricas puras e impuras; falla si una
   fábrica con side effects o con una llamada passive llega a `Middleware`.
 

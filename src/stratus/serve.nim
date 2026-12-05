@@ -127,9 +127,11 @@ proc serveConn*(sealed: Sealed; c: sink HttpConnection; cfg: Config) {.passive.}
         emit(x, conn, res)
         conn.close()
         return
-      sealed.dispatch(x)
+      answer(sealed, x)
       emit(x, conn, res)
-  except:
+  except ErrorCode:
+    # Connection-level failure (client gone, socket error): close quietly.
+    # Handler errors are already turned into a 500 by answer().
     discard
 
 proc run*(sealed: Sealed; cfg: Config) {.passive, raises.} =

@@ -14,9 +14,9 @@ en [middleware-factories.md](middleware-factories.md).
 
 | Prioridad | Tema | Detalle | Estado |
 |---|---|---|---|
-| **P0** | Middleware de app no ve los 404 no matcheados | [middleware.md](middleware.md), [router.md](router.md) | Pendiente |
-| **P0** | Rutas duplicadas silenciosas | [router.md](router.md) | Pendiente |
-| **P0** | Una excepción cierra sin 500 | [observability.md](observability.md) | Pendiente |
+| **P0** | Middleware de app no ve los 404 no matcheados | [middleware.md](middleware.md), [router.md](router.md) | Hecho |
+| **P0** | Rutas duplicadas silenciosas | [router.md](router.md) | Hecho |
+| **P0** | Una excepción cierra sin 500 | [observability.md](observability.md) | Guard hecho; test pendiente |
 | **P1** | `RouteDef.render` | [router.md](router.md) | Pendiente |
 | **P1** | Helpers de middleware (`requestId`, `responseHeader`, CORS, timing) | [middleware.md](middleware.md) | Pendiente |
 | **P2** | Logging por request desde workers | [observability.md](observability.md) | Pendiente |
@@ -27,6 +27,10 @@ en [middleware-factories.md](middleware-factories.md).
 ## P0 — Correctitud
 
 ### 1. Middleware de app en 404 no matcheados
+
+**Hecho (2026-12-04).** `Sealed` guarda una cadena por prefijo (root incluido);
+`dispatch` corre esa cadena en vez de fallar directo. `test_router_fallback`
+cubre app + subárbol, renderer y un `before` que responde.
 
 **Evidencia.** La cadena se compone por ruta. Si el path no matchea, `dispatch`
 hace `x.fail(notFound(...))` y vuelve; nunca llama al `entry`. Probe:
@@ -52,6 +56,9 @@ entrada. Para que también corra el middleware del `mount` (`/api` en
 
 ### 2. Rutas duplicadas
 
+**Hecho (2026-12-04).** `seal()` devuelve `SealError` con `RouterError`
+(`reDuplicateRoute`/`reDuplicateParam`); `test_router_seal_errors` lo cubre.
+
 **Evidencia.** `seal()` no valida `(método, path)`; `routes().get("/x", a).get("/x", b)`
 lista las dos y gana la primera.
 
@@ -62,6 +69,10 @@ router propio; no forzarlo dentro de `DepError.Failed`.
 mensaje. También validar nombres de `:param` repetidos en una ruta.
 
 ### 3. Excepción sin 500
+
+**Parcial (2026-12-04).** `answer()` envuelve `dispatch` y responde 500. Falta
+el test: `Handler` es no-raising por tipo, así que un handler no puede lanzar
+un error catchable; el guard cubre errores de runtime no tipados.
 
 **Evidencia.** `serveConn` atrapa todo con `except: discard` y cierra. Un
 handler que lanza no produce respuesta.

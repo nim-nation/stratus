@@ -29,6 +29,31 @@ type
   Manifest* = object
     routes*: seq[RouteInfo]
 
+  RouterErrorKind* = enum
+    reDuplicateRoute
+    reDuplicateParam
+
+  RouterError* = object
+    ## A route table that cannot be sealed. Method and path in the message.
+    path*: string            # the pattern involved, in both cases
+    case kind*: RouterErrorKind
+    of reDuplicateRoute:
+      meth*: string
+    of reDuplicateParam:
+      param*: string
+
+  SealErrorKind* = enum
+    seDependency
+    seRouter
+
+  SealError* = object
+    ## seal() can fail while building the graph or while validating routes.
+    case kind*: SealErrorKind
+    of seDependency:
+      dependency*: DepError
+    of seRouter:
+      router*: RouterError
+
   Router* = ref object
     entries*: seq[Route]
     middleware*: seq[Middleware]
@@ -54,8 +79,10 @@ type
     tags*: HttpTags
     routes*: seq[Route]
     manifest*: Manifest
-    prefixes*: seq[(string, FaultRenderer)]
-    defaultRenderer*: FaultRenderer
+    ## One fallback chain per mounted prefix (root "" included): an
+    ## unmatched 404 still runs the middleware and the renderer of the
+    ## subtree that owns the path.
+    fallbacks*: seq[(string, FaultRenderer, Handler)]
 
 # ------------------------------------------------------------- helpers --
 
@@ -101,6 +128,27 @@ proc tagOf(meth: string): TagId =
   of "DELETE": result = tag(mDelete)
   of "PATCH": result = tag(mPatch)
   else: result = TagId(0'u32)
+
+proc sameMethod(a, b: TagId; methA, methB: string): bool =
+  # The TagId is the fast path; string fallback for tests and unknown verbs.
+  if a.uint32 == 0'u32 or b.uint32 == 0'u32:
+    result = methA == methB
+  else:
+    result = a == b
+
+proc `$`*(e: RouterError): string =
+  case e.kind
+  of reDuplicateRoute:
+    result = "duplicate route: " & e.meth & " " & e.path
+  of reDuplicateParam:
+    result = "duplicate path parameter ':" & e.param & "' in " & e.path
+
+proc `$`*(e: SealError): string =
+  case e.kind
+  of seDependency:
+    result = $e.dependency
+  of seRouter:
+    result = $e.router
 
 # -------------------------------------------------------------- router --
 
@@ -218,9 +266,14 @@ proc mount*(a: App; prefix: string; sub: Router): App =
 
 # ---------------------------------------------------------------- seal --
 
+proc miss(x: Exchange) {.passive.} =
+  ## Terminal of a fallback chain: the same 404 the router sends, but
+  ## inside the middleware so around/onResponse see it.
+  x.fail(notFound(x.methodName() & " " & x.req.path))
+
 proc flatten(r: Router; prefix: string; inherited: seq[Middleware];
              acc: var seq[Route];
-             prefixes: var seq[(string, FaultRenderer)]) =
+             fallbacks: var seq[(string, FaultRenderer, Handler)]) =
   var mw = inherited
   var i = 0
   while i < r.middleware.len:
@@ -228,8 +281,9 @@ proc flatten(r: Router; prefix: string; inherited: seq[Middleware];
     inc i
 
   let rend = r.renderer
-  if prefix.len > 0:
-    prefixes.add (prefix, rend)
+  # Every prefix gets a fallback, root included: an unmatched path still
+  # runs the middleware of the subtree that owns it.
+  fallbacks.add (prefix, rend, chain(miss, mw))
 
   i = 0
   while i < r.entries.len:
@@ -254,25 +308,64 @@ proc flatten(r: Router; prefix: string; inherited: seq[Middleware];
 
   i = 0
   while i < r.mounts.len:
-    flatten(r.mounts[i][1], joinPath(prefix, r.mounts[i][0]), mw, acc, prefixes)
+    flatten(r.mounts[i][1], joinPath(prefix, r.mounts[i][0]), mw, acc, fallbacks)
     inc i
 
-proc seal*(a: App): Result[Sealed, DepError] =
+proc validateRoutes(flat: seq[Route]): Result[int, RouterError] =
+  ## Duplicate (method, path) pairs and repeated :param names are startup
+  ## errors: the first route would silently win otherwise.
+  ## Result[void, E] is not expressible in Nimony, so Ok carries the count.
+  var i = 0
+  while i < flat.len:
+    var names: seq[string] = @[]
+    var si = 0
+    while si < flat[i].segments.len:
+      let seg = flat[i].segments[si]
+      if isParam(seg):
+        let n = paramName(seg)
+        var seen = false
+        for prev in names:
+          if prev == n:
+            seen = true
+        if seen:
+          return err[int, RouterError](
+            RouterError(kind: reDuplicateParam, path: flat[i].pattern, param: n))
+        names.add n
+      inc si
+    var j = 0
+    while j < i:
+      if sameMethod(flat[i].methodTag, flat[j].methodTag,
+                    flat[i].meth, flat[j].meth) and
+         flat[i].pattern == flat[j].pattern:
+        return err[int, RouterError](
+          RouterError(kind: reDuplicateRoute, meth: flat[i].meth,
+                      path: flat[i].pattern))
+      inc j
+    inc i
+  result = ok[int, RouterError](flat.len)
+
+proc seal*(a: App): Result[Sealed, SealError] =
   case a.graph.seal()
   of Err(e):
-    return err[Sealed, DepError](e)
+    return err[Sealed, SealError](
+      SealError(kind: seDependency, dependency: e))
   of Ok(g):
     var flat: seq[Route] = @[]
-    var prefixes: seq[(string, FaultRenderer)] = @[]
-    flatten(a.router, "", @[], flat, prefixes)
+    var fallbacks: seq[(string, FaultRenderer, Handler)] = @[]
+    flatten(a.router, "", @[], flat, fallbacks)
+    case validateRoutes(flat)
+    of Err(e):
+      return err[Sealed, SealError](SealError(kind: seRouter, router: e))
+    of Ok(n):
+      discard
     var man = Manifest(routes: @[])
     var i = 0
     while i < flat.len:
       man.routes.add RouteInfo(meth: flat[i].meth, path: flat[i].pattern)
       inc i
-    result = ok[Sealed, DepError](
+    result = ok[Sealed, SealError](
       Sealed(graph: g, tags: a.tags, routes: flat, manifest: man,
-             prefixes: prefixes, defaultRenderer: problemJson()))
+             fallbacks: fallbacks))
 
 proc manifest*(s: Sealed): Manifest =
   result = s.manifest
@@ -281,12 +374,6 @@ proc routeCount*(s: Sealed): int =
   result = s.routes.len
 
 # -------------------------------------------------------------- dispatch --
-
-proc sameMethod(a, b: TagId; methA, methB: string): bool =
-  if a.uint32 == 0'u32 or b.uint32 == 0'u32:
-    result = methA == methB
-  else:
-    result = a == b
 
 proc segmentEq(path: string; a, b: int; seg: string): bool =
   if b - a != seg.len: return false
@@ -333,8 +420,11 @@ proc findRoute(s: Sealed; x: Exchange; params: var seq[(string, string)]): int =
   while i < s.routes.len:
     let rt = s.routes[i]
     if sameMethod(rt.methodTag, x.req.methodTag, rt.meth, x.req.meth):
+      # A failed attempt must not leave partial params for the next route.
+      let n = params.len
       if matchPath(rt.segments, x.req.path, params):
         return i
+      params.setLen(n)
     inc i
   result = -1
 
@@ -348,26 +438,32 @@ proc trimSlash(p: string): string =
     result.add p[i]
     inc i
 
-proc rendererFor(s: Sealed; path: string): FaultRenderer =
-  result = s.defaultRenderer
+proc fallbackIndex(s: Sealed; path: string): int =
+  ## Longest matching prefix. The root "" always matches, so there is no
+  ## "no fallback" case.
+  result = 0
   var best = -1
   var i = 0
-  while i < s.prefixes.len:
-    let p = trimSlash(s.prefixes[i][0])
-    var match = path == p
+  while i < s.fallbacks.len:
+    let p = trimSlash(s.fallbacks[i][0])
+    var match = p.len == 0 or path == p
     if not match and path.len > p.len and path.startsWith(p):
       match = path[p.len] == '/'
     if match and p.len > best:
       best = p.len
-      result = s.prefixes[i][1]
+      result = i
     inc i
 
 proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
   var params: seq[(string, string)] = @[]
   let idx = s.findRoute(x, params)
   if idx < 0:
-    x.renderer = s.rendererFor(x.req.path)
-    x.fail(notFound(x.methodName() & " " & x.req.path))
+    # Route the 404 through the owning subtree's chain: around/onResponse,
+    # CORS, logging and security headers must see it too.
+    let fi = s.fallbackIndex(x.req.path)
+    x.renderer = s.fallbacks[fi][1]
+    x.params = @[]
+    s.fallbacks[fi][2](x)
     return
 
   let rt = s.routes[idx]
@@ -376,3 +472,11 @@ proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
   rt.entry(x)
   if not x.isAnswered:
     x.fail(notFound(x.methodName() & " " & x.req.path))
+
+proc answer*(s: Sealed; x: Exchange) {.passive.} =
+  ## Dispatch, turning an unhandled error into a 500. serveConn keeps only
+  ## connection-level errors; a handler bug must still answer.
+  try:
+    s.dispatch(x)
+  except ErrorCode as e:
+    x.fail(internal($e))

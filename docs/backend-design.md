@@ -7,10 +7,9 @@
 **Lenguaje:** Nimony **0.6.5**, el que está en PATH (`~/Scripts/nimony`). Nada de Nim 2.
 **Estado:** spikes 1–6 corridos y decididos (§8). Revalidado contra 0.6.5: H1/H2/H6 quedaron resueltos; H3/H5 siguen vigentes. El middleware around y `onResponse` ya están en `stratus/http`.
 
-> **Nota de implementación:** el kernel de inyección descrito como
-> `stratus/dep` vive ahora en el paquete **`vessel`**. `stratus/dep` queda
-> como shim de compatibilidad. El diseño, las restricciones H1–H7 y las
-> reglas de dependencia no cambian.
+> **Nota de implementación:** el kernel de inyección vive en el paquete
+> **`vessel`**; `stratus/dep` fue eliminado. El diseño, las restricciones
+> H1–H7 y las reglas de dependencia no cambian.
 
 ---
 
@@ -324,7 +323,7 @@ let (g, kUsers) = g.provide(Scoped, proc (r: Resolver): Result[UserService, DepE
   ok(UserService(clock: r.get(kClock)?)))
 
 proc listUsers(x: Exchange) {.passive.} =
-  let u = x.need(kUsers)
+  let u = x.scope.need(kUsers)
   x.respond(UsersDto(users: u.all()))
 
 proc getUser(x: Exchange) {.passive.} =
@@ -332,7 +331,7 @@ proc getUser(x: Exchange) {.passive.} =
   if id <= 0:
     x.fail(Invalid(field: "id", why: "debe ser positivo"))
   else:
-    case x.need(kUsers).find(id)
+    case x.scope.need(kUsers).find(id)
     of Ok(u): x.respond(UserDto(u))
     of Err:   x.fail(NotFound(what: "user"))
 
