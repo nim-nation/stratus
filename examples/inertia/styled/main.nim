@@ -45,7 +45,7 @@ let app = stratus(newGraph())
     version = "1",
     title = "Paper",
     shared = demoShared).withRoot(paperShell())))
-  .mount("/", demoRoutes(home))
+  .mount(demoRoutes(home))
 
 proc portFromEnv(): uint16 =
   let s = getEnv("STRATUS_PORT")

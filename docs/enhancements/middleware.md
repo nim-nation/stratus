@@ -74,20 +74,24 @@ func chain*(last: Handler; mws: seq[Middleware]): Handler =
 ## API de montaje
 
 ```nim
+let api = group("/api")
+  .before(auth)                    # pre-handler del subárbol
+  .onResponse(addRequestId())     # post-proceso del subárbol
+  .get("/users", listUsers)
+  .get("/admin")
+    .before(auth)                  # middleware de una sola ruta
+    .onResponse(addCacheHeaders())
+    .handle(admin)
+
 let app = stratus(g)
   .around(withServerTag())              # around de toda la app
-  .mount("/api", routes()
-    .before(auth)                    # pre-handler del subárbol
-    .onResponse(addRequestId())     # post-proceso del subárbol
-    .get("/users", listUsers)
-    .get("/admin")
-      .before(auth)                  # middleware de una sola ruta
-      .onResponse(addCacheHeaders())
-      .handle(admin))
+  .mount(api)
 ```
 
 También `routes().get("/x").around(mw).handle(h)` y
-`routes().route("GET", "/x").around(mw).handle(h)`.
+`routes().route("GET", "/x").around(mw).handle(h)`. El grupo es la forma
+recomendada para un prefijo compartido; `mount("/api", routes()...)` queda
+para un subárbol de un solo uso.
 
 Las keywords no se mezclan: `before(Handler)`, `around(Middleware)`,
 `onResponse(ResponseFilter)` y `render(FaultRenderer)`.

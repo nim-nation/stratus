@@ -1,6 +1,8 @@
 #!/bin/sh
 # Every example must compile with the toolchain that runs the tests. This is
 # a compile-only check; the integration scripts exercise hello and inertia/app.
+# Examples are also the compile test for documentation snippets: a snippet
+# that is not represented here or in tests is documentation debt.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 nimony=${NIMONY:-nimony}

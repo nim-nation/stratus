@@ -35,7 +35,7 @@ proc home(x: Exchange) {.passive.} =
 let app = stratus(newGraph())
   .around(inertiaMiddleware(inertia(version = "1", title = "Nimony × drift",
                                    shared = sharedProps)))
-  .mount("/", routes().get("/", home))
+  .mount(routes().get("/", home))
 
 proc main() {.passive, raises.} =
   run(app, defaultConfig(8080))
@@ -74,7 +74,7 @@ hace el handshake. `respondPage(p)` lo lee de ahí:
 # composición (una vez)
 let app = stratus(newGraph())
   .around(inertiaMiddleware(inertia(version = "1", title = "…")))
-  .mount("/", routes().get("/", home))
+  .mount(routes().get("/", home))
 
 # handler
 proc home(x: Exchange) {.passive.} =

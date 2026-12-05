@@ -1,0 +1,17 @@
+# timestamp=20261205T230039Z
+# commit=5df5948
+# dirty=1
+# label=pre-groups
+# machine=Darwin_27.0.0_arm64
+# cpu=Apple M4 Max
+# nimony=0.6.5 [macosx; arm64]
+# pool=default
+# duration_s=3
+# concurrency=50
+# runs=5
+# endpoints=text users mw big
+# only=stratus
+stratus	text	128755.5892581649	0.387	0.819	282.6	14.2
+stratus	users	127621.02216978173	0.391	0.827	276.1	14.4
+stratus	mw	122647.50966462253	0.407	0.909	269.9	14.5
+stratus	big	11529.320194943371	4.335	7.256	157.5	14.5

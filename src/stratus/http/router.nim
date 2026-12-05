@@ -33,15 +33,20 @@ type
   RouterErrorKind* = enum
     reDuplicateRoute
     reDuplicateParam
+    reParamInPrefix
+    reCycle
 
   RouterError* = object
     ## A route table that cannot be sealed. Method and path in the message.
-    path*: string            # the pattern involved, in both cases
+    path*: string            # pattern, prefix or cycle chain
     case kind*: RouterErrorKind
     of reDuplicateRoute:
       meth*: string
-    of reDuplicateParam:
+      other*: string         # the route it collides with, when different
+    of reDuplicateParam, reParamInPrefix:
       param*: string
+    of reCycle:
+      discard
 
   SealErrorKind* = enum
     seDependency
@@ -63,6 +68,9 @@ type
     routes: seq[int]         # indices into Sealed.routes, insertion order
 
   Router* = ref object
+    ## A group is a Router with a relative prefix. The prefix is composed
+    ## with its mount prefix in seal(), never per request.
+    prefix*: string
     entries*: seq[Route]
     middleware*: seq[Middleware]
     mounts*: seq[(string, Router)]
@@ -106,15 +114,42 @@ proc splitPath(p: string): seq[string] =
       result.add parts[i]
     inc i
 
-proc trimSlash(p: string): string =
-  ## Normalized mount prefix: no trailing slash, except "/" itself.
-  result = ""
-  var n = p.len
-  while n > 1 and p[n - 1] == '/':
-    dec n
+proc normalizePrefix(p: string): string =
+  ## A group/mount prefix: leading slash, no trailing slash, no repeated
+  ## slashes. "" and "/" both mean the root. Prefixes are static.
+  var a = 0
+  var b = p.len
+  while a < b and p[a] == '/': inc a
+  while b > a and p[b - 1] == '/': dec b
+  if a == b:
+    return ""
+  result = "/"
+  var i = a
+  var prevSlash = true
+  while i < b:
+    if p[i] == '/':
+      if not prevSlash:
+        result.add '/'
+        prevSlash = true
+    else:
+      result.add p[i]
+      prevSlash = false
+    inc i
+
+proc joinPrefix(a, b: string): string =
+  ## Compose two normalized prefixes. Two empty prefixes stay empty. Unlike
+  ## joinPath, this never invents a "/" for the root.
+  if b.len == 0:
+    return a
+  if a.len == 0:
+    return b
+  result = a
+  if result[result.len - 1] != '/':
+    result.add "/"
   var i = 0
-  while i < n:
-    result.add p[i]
+  while i < b.len and b[i] == '/': inc i
+  while i < b.len:
+    result.add b[i]
     inc i
 
 proc joinPath(a, b: string): string =
@@ -142,6 +177,33 @@ proc paramName(seg: string): string =
 proc isParam(seg: string): bool =
   result = seg.len > 0 and seg[0] == ':'
 
+proc prefixParam(prefix: string): string =
+  ## The first :param found in a prefix, or "". Prefixes are static because
+  ## the 404 fallback matches them as a string, not through the trie.
+  let segs = splitPath(prefix)
+  var i = 0
+  while i < segs.len:
+    if isParam(segs[i]):
+      return paramName(segs[i])
+    inc i
+  result = ""
+
+proc sameShape(a, b: seq[string]): bool =
+  ## :id and :userId occupy the same slot in the trie, so they are the same
+  ## route shape and the second one would be unreachable.
+  if a.len != b.len:
+    return false
+  var i = 0
+  while i < a.len:
+    let ap = isParam(a[i])
+    let bp = isParam(b[i])
+    if ap != bp:
+      return false
+    if not ap and a[i] != b[i]:
+      return false
+    inc i
+  result = true
+
 proc tagOf(meth: string): TagId =
   case meth
   of "GET": result = tag(mGet)
@@ -162,8 +224,15 @@ proc `$`*(e: RouterError): string =
   case e.kind
   of reDuplicateRoute:
     result = "duplicate route: " & e.meth & " " & e.path
+    if e.other.len > 0 and e.other != e.path:
+      result.add " (conflicts with " & e.other & ")"
   of reDuplicateParam:
     result = "duplicate path parameter ':" & e.param & "' in " & e.path
+  of reParamInPrefix:
+    result = "path parameter ':" & e.param & "' in prefix " & e.path &
+             "; prefixes are static, put the parameter in the route pattern"
+  of reCycle:
+    result = "mount cycle: " & e.path
 
 proc `$`*(e: SealError): string =
   case e.kind
@@ -174,9 +243,19 @@ proc `$`*(e: SealError): string =
 
 # -------------------------------------------------------------- router --
 
+proc newRouter(prefix: string): Router =
+  Router(prefix: prefix, entries: @[], middleware: @[], mounts: @[],
+         renderer: problemJson(), rendererSet: false)
+
 proc routes*(): Router =
-  Router(entries: @[], middleware: @[], mounts: @[], renderer: problemJson(),
-         rendererSet: false)
+  ## The root builder. A mounted group is a Router with a prefix.
+  newRouter("")
+
+proc group*(prefix: string): Router =
+  ## A router that carries its own relative prefix. It is not attached until
+  ## mount(): mount(g) uses g.prefix; mount("/outer", g) composes one more
+  ## segment. The prefix is static (no :params) and is normalized here.
+  newRouter(normalizePrefix(prefix))
 
 proc before*(r: Router; h: Handler): Router =
   ## A pre-handler: it runs before the rest and can answer to stop the chain.
@@ -201,8 +280,16 @@ proc render*(r: Router; f: FaultRenderer): Router =
   r.rendererSet = true
   result = r
 
+proc mount*(r: Router; sub: Router): Router =
+  ## Attach a group under its own prefix. Prefixes compose: a group
+  ## "/v1" mounted here under "/api" answers at /api/v1/...
+  r.mounts.add ("", sub)
+  result = r
+
 proc mount*(r: Router; prefix: string; sub: Router): Router =
-  r.mounts.add (prefix, sub)
+  ## Attach a sub-router under an explicit prefix. This composes with
+  ## sub.prefix; it does not replace it.
+  r.mounts.add (normalizePrefix(prefix), sub)
   result = r
 
 proc addRoute(r: Router; meth: string; mt: TagId; path: string; h: Handler;
@@ -297,6 +384,10 @@ proc render*(a: App; f: FaultRenderer): App =
   discard a.router.render(f)
   result = a
 
+proc mount*(a: App; sub: Router): App =
+  discard a.router.mount(sub)
+  result = a
+
 proc mount*(a: App; prefix: string; sub: Router): App =
   discard a.router.mount(prefix, sub)
   result = a
@@ -308,27 +399,69 @@ proc miss(x: Exchange) {.passive.} =
   ## inside the middleware so around/onResponse see it.
   x.fail(notFound(x.methodName() & " " & x.req.path))
 
-proc flatten(r: Router; prefix: string; inherited: seq[Middleware];
+proc cycleChain(stack: seq[(Router, string)]; start: int;
+                base: string): string =
+  ## Human-readable mount chain for a cycle error, e.g. "/a -> /b -> /a".
+  result = ""
+  var i = start
+  while i < stack.len:
+    let p = if stack[i][1].len == 0: "/" else: stack[i][1]
+    if result.len > 0:
+      result.add " -> "
+    result.add p
+    inc i
+  result.add " -> "
+  if base.len == 0:
+    result.add "/"
+  else:
+    result.add base
+
+proc flatten(r: Router; outer: string; inherited: seq[Middleware];
+             inheritedRend: FaultRenderer; inheritedSet: bool;
+             stack: seq[(Router, string)];
              acc: var seq[Route];
-             fallbacks: var seq[(string, FaultRenderer, bool, Handler)]) =
+             fallbacks: var seq[(string, FaultRenderer, bool, Handler)];
+             err: var RouterError; failed: var bool) =
+  if failed:
+    return
+
+  let badPrefix = prefixParam(r.prefix)
+  if badPrefix.len > 0:
+    err = RouterError(kind: reParamInPrefix, path: r.prefix, param: badPrefix)
+    failed = true
+    return
+
+  let base = joinPrefix(outer, r.prefix)
+  var si = 0
+  while si < stack.len:
+    if stack[si][0] == r:
+      err = RouterError(kind: reCycle, path: cycleChain(stack, si, base))
+      failed = true
+      return
+    inc si
+  var stackNext = stack
+  stackNext.add (r, base)
+
+  let rend = if r.rendererSet: r.renderer else: inheritedRend
+  let rendSet = r.rendererSet or inheritedSet
+
   var mw = inherited
   var i = 0
   while i < r.middleware.len:
     mw.add r.middleware[i]
     inc i
 
-  let rend = r.renderer
-  let rendSet = r.rendererSet
   # Every prefix gets a fallback, root included: an unmatched path still
-  # runs the middleware of the subtree that owns it. The prefix is stored
-  # normalized, once, so an unmatched 404 only compares. The explicit flag
-  # travels with the renderer so a bridge cannot override a mounted format.
-  fallbacks.add (trimSlash(prefix), rend, rendSet, chain(miss, mw))
+  # runs the middleware and renderer of the subtree that owns it. The prefix
+  # is normalized once here; an unmatched 404 only compares. The explicit
+  # flag travels with the renderer so a bridge cannot override a mounted
+  # format, and a group inherits its parent's renderer unless it set one.
+  fallbacks.add (base, rend, rendSet, chain(miss, mw))
 
   i = 0
   while i < r.entries.len:
     let rt = r.entries[i]
-    let pat = joinPath(prefix, rt.pattern)
+    let pat = joinPath(base, rt.pattern)
     var routeMw = mw
     var j = 0
     while j < rt.middleware.len:
@@ -349,12 +482,22 @@ proc flatten(r: Router; prefix: string; inherited: seq[Middleware];
 
   i = 0
   while i < r.mounts.len:
-    flatten(r.mounts[i][1], joinPath(prefix, r.mounts[i][0]), mw, acc, fallbacks)
+    let m = r.mounts[i][0]
+    let badMount = prefixParam(m)
+    if badMount.len > 0:
+      err = RouterError(kind: reParamInPrefix, path: m, param: badMount)
+      failed = true
+      return
+    flatten(r.mounts[i][1], joinPrefix(base, m), mw, rend, rendSet,
+            stackNext, acc, fallbacks, err, failed)
+    if failed:
+      return
     inc i
 
 proc validateRoutes(flat: seq[Route]): Result[int, RouterError] =
-  ## Duplicate (method, path) pairs and repeated :param names are startup
-  ## errors: the first route would silently win otherwise.
+  ## Duplicate (method, shape) pairs and repeated :param names are startup
+  ## errors: the first route would silently win otherwise. The trie has one
+  ## :param child per node, so /u/:id and /u/:userId are the same shape.
   ## Result[void, E] is not expressible in Nimony, so Ok carries the count.
   var i = 0
   while i < flat.len:
@@ -377,10 +520,10 @@ proc validateRoutes(flat: seq[Route]): Result[int, RouterError] =
     while j < i:
       if sameMethod(flat[i].methodTag, flat[j].methodTag,
                     flat[i].meth, flat[j].meth) and
-         flat[i].pattern == flat[j].pattern:
+         sameShape(flat[i].segments, flat[j].segments):
         return err[int, RouterError](
           RouterError(kind: reDuplicateRoute, meth: flat[i].meth,
-                      path: flat[i].pattern))
+                      path: flat[i].pattern, other: flat[j].pattern))
       inc j
     inc i
   result = ok[int, RouterError](flat.len)
@@ -435,7 +578,13 @@ proc seal*(a: App): Result[Sealed, SealError] =
   of Ok(g):
     var flat: seq[Route] = @[]
     var fallbacks: seq[(string, FaultRenderer, bool, Handler)] = @[]
-    flatten(a.router, "", @[], flat, fallbacks)
+    var stack: seq[(Router, string)] = @[]
+    var routeErr = RouterError(kind: reCycle, path: "")
+    var failed = false
+    flatten(a.router, "", @[], a.router.renderer, a.router.rendererSet,
+            stack, flat, fallbacks, routeErr, failed)
+    if failed:
+      return err[Sealed, SealError](SealError(kind: seRouter, router: routeErr))
     case validateRoutes(flat)
     of Err(e):
       return err[Sealed, SealError](SealError(kind: seRouter, router: e))

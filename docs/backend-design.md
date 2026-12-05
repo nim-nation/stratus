@@ -353,15 +353,18 @@ proc getUser(x: Exchange) {.passive.} =
     of Ok(u): x.respond(UserDto(u))
     of Err:   x.fail(NotFound(what: "user"))
 
+let api = group("/api")
+  .render(problemJson())
+  .get("/users", listUsers)
+  .get("/users/:id", getUser)
+let internal = group("/internal")
+  .render(faultText())
+  .get("/health", health)
+
 let app = stratus(g)
   .around(requestId())
-  .mount("/api", routes()
-    .render(problemJson())
-    .get("/users", listUsers)
-    .get("/users/:id", getUser))
-  .mount("/internal", routes()
-    .render(faultText())
-    .get("/health", health))
+  .mount(api)
+  .mount(internal)
   .seal()
 `@
 

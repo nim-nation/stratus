@@ -17,12 +17,13 @@ en [middleware-factories.md](middleware-factories.md).
 | **P0** | Middleware de app no ve los 404 no matcheados | [middleware.md](middleware.md), [router.md](router.md) | Hecho |
 | **P0** | Rutas duplicadas silenciosas | [router.md](router.md) | Hecho |
 | **P0** | Una excepción cierra sin 500 | [observability.md](observability.md) | Guard defensivo hecho; Handler no puede raise |
-| **P1** | `RouteDef.render` | [router.md](router.md) | Pendiente |
+| **P0** | Grupos de rutas (prefijo + herencia) | [router.md](router.md) | Hecho |
+| **P1** | `RouteDef.render` | [router.md](router.md) | Pendiente; 3/10 con Inertia como único renderer |
 | **P1** | Límite por extractor (`Body.limit`) | [http-reference.md](../http-reference.md) | Pendiente; necesita API `Result` |
 | **P1** | Helpers de middleware (`requestId`, `responseHeader`, CORS, timing) | [middleware.md](middleware.md) | Pendiente |
 | **P2** | Logging por request desde workers | [observability.md](observability.md) | Pendiente |
 | **P3** | Re-perfilar y atacar headers/alloc | [parser-serializer.md](parser-serializer.md), [headers.md](headers.md) | Pendiente |
-| **P3** | Trie y `trimSlash` sin alloc | [router.md](router.md) | Hecho |
+| **P3** | Trie y prefijos sin alloc en 404 | [router.md](router.md) | Hecho |
 | **P4** | H7/H5/H3/H4 | [backend-design.md](../backend-design.md) | Bloqueado por compilador |
 
 ## P0 — Correctitud
@@ -140,7 +141,8 @@ hay que volver a muestrear. Candidatos:
 - Headers por TagId en request y response.
 - `seq[Header]` por respuesta; evaluar almacenamiento inline o reutilizable.
 - Trie para 100+ rutas: hecho; el peor caso a 120 rutas subió ~6.7%.
-- `trimSlash` sin alloc en 404: hecho, prefijos normalizados en `seal()`.
+- Prefijos sin alloc en 404: hecho; `normalizePrefix` al construir/montar,
+  el fallback solo compara.
 - Benchmark `/mw-around` con 3 factories + `onResponse`, porque el `/mw`
   actual usa `.before` (pre-handlers).
 

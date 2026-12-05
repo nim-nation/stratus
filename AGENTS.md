@@ -14,15 +14,36 @@
   in `seal()`. Post-processors take `var Response` (Response is move-only).
 - Route-level middleware is `routes().get("/x").around(mw).handle(h)`; do not
   reintroduce the `mount("/", ...)` workaround.
+- Docs, examples and the guide lead with `group(prefix)`. The inline
+  `mount("/prefix", routes()...)` form is the low-level fallback for a
+  throwaway subtree; `mount("/", ...)` is never the idiom.
 - Nimony 0.6.5 does not support generic UFCS with brackets. Use
   `q.findOne(User, db)`, not `q.findOne[User](db)`.
-- After a large change (router, runtime, middleware, response path), run the
-  benchmarks: `ONLY=stratus RUNS=5 ./benchmarks/run.sh`. Compare req/s and
-  p99 against the previous run; a regression outside run noise (~±3%) blocks
-  the change. Restore `benchmarks/results*.tsv` afterwards unless the run is
-  meant to update the published table.
+- A group is a `Router` with a relative `prefix`. Do not add a second
+  `Group` type. `group(p)` builds; `mount` attaches. Prefixes compose in
+  `seal()`; `dispatch` and the trie do not know about groups.
+- Group/mount prefixes are static. A `:param` in a prefix is a seal error
+  (`reParamInPrefix`); put it in the route pattern instead. The 404 fallback
+  matches prefixes as strings, not through the trie.
+- A child group inherits its parent's middleware **and** renderer unless it
+  set its own. Keep `rendererSet` accurate: the Inertia bridge relies on it.
+- Mount cycles are a seal error (`reCycle`), never recursion. Keep the
+  stack in `flatten` when touching the mount walk.
+- Duplicate route validation compares **shape**, not just the pattern string:
+  `/u/:id` and `/u/:userId` collide because the trie has one `:param` child
+  per node.
+- After a router/runtime change, run a labeled pre/post benchmark:
+  `LABEL=pre-groups ONLY=stratus ENDPOINTS="text users mw big" RUNS=5 ./benchmarks/run.sh`,
+  then the same with `LABEL=post-groups`, and compare with
+  `./benchmarks/compare.sh <pre.tsv> <post.tsv>`. Commit the baseline and
+  post entries in `benchmarks/history/`; restore `benchmarks/results*.tsv`
+  unless the run updates the published table. A regression outside run noise
+  (~±3%) blocks the change. See `benchmarks/history/README.md`.
 - Keep `docs/composition.md`, `docs/http-reference.md` and the golden-path
   tests in sync.
+- Every documentation snippet lives in a compiled example or a test. If a
+  snippet is only in Markdown, it rots; add it to `examples/` (preferred) or a
+  test before calling it documented.
 - `Body.limit` is reserved and not enforced; the effective limit is
   `Config.bodyLimit` in `stratus/serve`. Do not document it as working until a
   Result-returning extractor exists.
@@ -45,8 +66,9 @@
 - Build the `App` at module level when a middleware captures a value. A local
   App inside a `{.passive, raises.}` proc miscompiles the middleware seq to C
   in 0.6.5. The examples do this.
-- Mount `inertiaMiddleware` on the app, not on `mount("/", ...)`: an unmatched
-  path runs the app root's fallback chain, not the `/` mount's.
+- Mount `inertiaMiddleware` on the app, not on `mount("/", ...)` or a root
+  group: an unmatched path runs the app root's fallback chain, not the root
+  mount/group's.
 - The middleware binds the adapter into the request scope
   (`x.scope.bindLocal(kInertia, ia)`). Handlers call `x.respondPage(p)` and
   never receive the adapter; `respondPage(x, ia, p)` is the pure core. Do not

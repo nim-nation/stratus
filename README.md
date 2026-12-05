@@ -12,12 +12,12 @@ con una frontera interna; el DI vive en **`vessel`**, el paquete standalone.
 | Capa | Estado | Qué hay |
 |---|---|---|
 | `vessel` | ✅ M0 | DI standalone: `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `LocalKey[T]` para contexto por request, `child`, `override`, `seal()` con ciclos y claves faltantes |
-| `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream; upgrade reservado), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, middleware around/`onResponse` por subárbol y por ruta |
+| `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream; upgrade reservado), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `group` + `mount` (prefijos que componen), manifest, middleware/renderer heredados por subárbol y middleware por ruta; `seal()` detecta ciclos y duplicados por forma |
 | `stratus/http/inertia` | ✅ M4 | Servidor Inertia v3: página inicial, `X-Inertia`, 409 de versión, 303, partial reloads, errores/flash, deferred, merge/prepend/deepMerge, once y páginas de error (`Error` con el status real) |
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | H1/H2 ya no bloquean; H5 sigue bloqueando el azúcar de aridad. La composición HTTP vive en `stratus/http` |
 
-Tests: **516 checks unitarios** en 28 archivos + integración real con `curl`
+Tests: **576 checks unitarios** en 29 archivos + integración real con `curl`
 (router, features HTTP e Inertia). El DI tiene **69 checks** en `vessel/tests`.
 Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
 express, elysia y fastapi).
@@ -117,10 +117,10 @@ proc health(x: Exchange) {.passive.} =
 
 proc main() {.passive, raises.} =
   let g = newGraph()
-  let app = stratus(g)
-    .mount("/api", routes()
-      .render(problemJson())
-      .get("/health", health))
+  let api = group("/api")
+    .render(problemJson())
+    .get("/health", health)
+  let app = stratus(g).mount(api)
   run(app, defaultConfig(8080'u16))
 
 try:
@@ -194,22 +194,56 @@ El `noSideEffect` no es decorativo: una fábrica que hace `echo`, toca el
 mundo o llama un proc passive **no compila**. El handler que devuelve puede
 hacer todo eso. `ci/check_middleware_purity.sh` verifica los tres casos.
 
-Formas de montaje:
+### Grupos
+
+Un grupo es un `Router` con prefijo; `mount` lo adjunta. **Es la forma
+recomendada para organizar una app**: el módulo declara su prefijo una vez y
+comparte middleware y renderer con todo el subárbol.
 
 ```nim
+let api = group("/api")
+  .render(problemJson())
+  .around(requireApiKey())
+  .get("/health", health)
+  .get("/users", listUsers)
+  .mount(group("/v1").get("/health", health))
+
 let app = stratus(g)
-  .around(withServerTag())              # Middleware: envuelve toda la app
-  .mount("/api", routes()
-    .before(auth)                       # Handler: corre antes, puede cortar
-    .onResponse(addRequestId())         # ResponseFilter: post-proceso
-    .get("/users", listUsers)
-    .get("/admin")
-      .before(auth)                     # por ruta
-      .onResponse(addCacheHeaders())
-      .handle(admin))
+  .around(withServerTag())
+  .mount(api)
+```
+
+El prefijo se compone en `seal()`; `dispatch` y el trie no saben que hay
+grupos. `mount("/otro", api)` compone `/otro` + `api.prefix`. Los prefijos
+son estáticos: un `:param` va en la ruta, no en el grupo. Un 404 bajo
+`/api` corre el middleware y el renderer de ese subárbol; el fallback raíz es
+de la app.
+
+### Formas de montaje
+
+Dentro de un grupo, cada ruta elige dónde corre el middleware; el grupo aporta
+el nivel de subárbol:
+
+```nim
+let api = group("/api")
+  .around(withServerTag())              # Middleware: envuelve todo el grupo
+  .before(auth)                         # Handler: corre antes, puede cortar
+  .onResponse(addRequestId())           # ResponseFilter: post-proceso
+  .get("/users", listUsers)
+  .get("/admin")
+    .before(auth)                       # por ruta
+    .onResponse(addCacheHeaders())
+    .handle(admin)
+
+let app = stratus(g).mount(api)
 
 # También: routes().get("/x").around(mw).handle(h)
 ```
+
+`mount("/api", routes()...)` sin `group` sigue funcionando, pero es la forma
+de bajo nivel: no tiene nombre ni se puede reutilizar o anidar. Usá un grupo
+siempre que el prefijo agrupe más de una ruta. No uses `mount("/", ...)` solo
+para dar middleware; poné el `around`/`before` en la app o en el grupo.
 
 Las cuatro keywords no se mezclan: `before` recibe `Handler`, `around`
 recibe `Middleware`, `onResponse` recibe `ResponseFilter` y `render`
@@ -242,9 +276,13 @@ proc miss(x: Exchange) {.passive.} =
 montando:
 
 ```nim
-let app = stratus(g)
-  .mount("/api", routes().render(problemJson()).get("/users", listUsers))
-  .mount("/internal", routes().render(faultText()).get("/health", health))
+let api = group("/api")
+  .render(problemJson())
+  .get("/users", listUsers)
+let internal = group("/internal")
+  .render(faultText())
+  .get("/health", health)
+let app = stratus(g).mount(api).mount(internal)
 ```
 
 Mismo `Fault`, dos formatos, cero ramas por estilo en el kernel.
@@ -269,10 +307,13 @@ proc users(x: Exchange) {.passive.} =
     .deferred("stats", statsWriter)
   x.respondPage(p)
 
+let web = group("")          # root group, no prefix
+  .get("/users", users)
+
 let app = stratus(g)
   .around(inertiaMiddleware(inertia(version = "1", title = "Nimony × drift",
                                    shared = sharedProps)))
-  .mount("/", routes().get("/users", users))
+  .mount(web)
 ```
 
 El middleware bindea el adapter en el scope de la request y monta el
@@ -358,6 +399,11 @@ stack vive en [docs/composition.md](docs/composition.md). El DI vive en
 - **Router:** trie por segmentos para `dispatch` (hijos estáticos
   ordenados con búsqueda binaria + un `:param` por nodo). La interfaz
   (`Route`, `Sealed`, manifest) no cambió.
+- **Grupos:** un grupo es un `Router` con `prefix`; `group(p)` construye y
+  `mount` adjunta. Los prefijos se normalizan al construir/montar y se
+  componen en `seal()`; middleware y renderer se heredan por subárbol.
+  `seal()` rechaza ciclos, `:params` en prefijos y rutas de la misma forma
+  con distinto nombre de param.
 - **Middleware:** composición around en `seal()`, `onResponse` por subárbol y
   middleware por ruta. Las fábricas son puras (`{.closure, noSideEffect.}`).
 - **`FaultRenderer`:** es un valor `ref object` con `render`, no un alias de

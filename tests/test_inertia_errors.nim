@@ -122,6 +122,25 @@ block htmlError:
   check(x.pending.data.contains("\"component\":\"Error\""), "html error page")
   check(x.pending.data.contains("<title>App</title>"), "html error title")
 
+block inheritedRendererBeatsInertiaBridge:
+  # rendererSet travels down the subtree: an explicit app renderer wins over
+  # the Inertia bridge even in a nested group.
+  let app3 = stratus(g)
+    .around(inertiaMiddleware(ia))
+    .render(faultText())
+    .mount(group("/text").get("/missing", missingUser))
+  let s3 =
+    case app3.seal()
+    of Ok(s): s
+    of Err(e): raiseAssert("seal failed: " & $e)
+  let x = newExchange(mkReq(inertiaHeaders, "/text/missing", ""),
+                      resolver(g).child(), tags)
+  s3.answer(x)
+  eqInt(x.pending.status, 404, "inherited renderer status")
+  check(x.pending.headers.get("Content-Type").contains("text/plain"),
+        "inherited renderer beats inertia")
+  eqStr(x.pending.headers.get("X-Inertia"), "", "inherited renderer not a page")
+
 block apiSubtreeKeepsItsRenderer:
   let x = drive(inertiaHeaders, "/api/boom")
   eqInt(x.pending.status, 404, "api status")

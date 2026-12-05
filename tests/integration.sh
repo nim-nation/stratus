@@ -21,8 +21,15 @@ sleep 1
 body=$(curl -sS --max-time 3 "localhost:$port/api/health")
 [ "$body" = "ok!" ] || { echo "integration: FAIL health: $body"; exit 1; }
 
+body=$(curl -sS --max-time 3 "localhost:$port/api/v1/health")
+[ "$body" = "ok!" ] || { echo "integration: FAIL nested group health: $body"; exit 1; }
+
 headers=$(curl -sS -D - -o /dev/null --max-time 3 "localhost:$port/api/health" | tr -d '\r')
 echo "$headers" | grep -qi '^x-stratus: demo' || { echo "integration: FAIL middleware header"; exit 1; }
+echo "$headers" | grep -qi '^x-api: hello' || { echo "integration: FAIL group middleware header"; exit 1; }
+
+headers=$(curl -sS -D - -o /dev/null --max-time 3 "localhost:$port/api/v1/health" | tr -d '\r')
+echo "$headers" | grep -qi '^x-api: hello' || { echo "integration: FAIL inherited group middleware"; exit 1; }
 
 code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 "localhost:$port/api/nope")
 [ "$code" = "404" ] || { echo "integration: FAIL 404: $code"; exit 1; }

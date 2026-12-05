@@ -22,6 +22,13 @@ func withServerTag(): Middleware =
       next(x)
       x.pending.setHeader("x-stratus", "demo")
 
+func withApiTag(): Middleware =
+  result = proc (next: Handler): Handler {.closure.} =
+    result = proc (x: Exchange) {.passive, closure.} =
+      next(x)
+      if x.isAnswered:
+        x.pending.setHeader("x-api", "hello")
+
 proc health(x: Exchange) {.passive.} =
   x.respond(text("ok!"))
 
@@ -59,15 +66,18 @@ proc main() {.passive, raises.} =
   let port = portFromEnv()
   info("running on port ", port)
   let g = newGraph()
+  # A group carries its own prefix; mount attaches it. Nested groups compose.
+  let api = group("/api")
+    .render(problemJson())
+    .around(withApiTag())
+    .get("/health", health)
+    .get("/users", listUsers)
+    .get("/users/:id", getUser)
+    .mount(group("/v1").get("/health", health))
+
   let app = stratus(g)
     .around(withServerTag())
-    .mount("/api",
-      routes()
-        .render(problemJson())
-        .get("/health", health)
-        .get("/users", listUsers)
-        .get("/users/:id", getUser)
-    )
+    .mount(api)
   var cfg = defaultConfig(port)
   cfg.bodyLimit = bodyLimitFromEnv()
   run(app, cfg)
