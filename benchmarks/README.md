@@ -172,6 +172,39 @@ balancea mejor. Ver [docs/enhancements/scheduling.md](../docs/enhancements/sched
   runtime, no un leak del benchmark.
 - TLS no está incluido: stratus todavía no expone TLS.
 
+## Historial
+
+Cada corrida deja una entrada versionable en `benchmarks/history/` y una fila
+en `history/index.tsv`. `results.tsv` sigue siendo el último run.
+
+```sh
+LABEL=pre-groups ONLY=stratus ENDPOINTS="text users mw big" RUNS=5 ./benchmarks/run.sh
+# ... cambio ...
+LABEL=post-groups ONLY=stratus ENDPOINTS="text users mw big" RUNS=5 ./benchmarks/run.sh
+./benchmarks/compare.sh benchmarks/history/<pre>.tsv benchmarks/history/<post>.tsv
+```
+
+`compare.sh` marca `CHANGE` cuando req/s o p99 se mueven más de ±3%.
+Commiteá el baseline y el post de un cambio de router/runtime; usá
+`HISTORY=0` para corridas ad hoc. El formato y la política están en
+[history/README.md](history/README.md).
+
+## Escala del router
+
+`benchmarks/stratus/router_scale.sh` mide `seal()` y first/last/404 para
+tablas planas y agrupadas. Usa `ROUTES="120 1000"` y `GROUP_COUNT="0 12"`
+(no `GROUPS`: es una variable especial del shell). Los resultados van a
+`benchmarks/history/*-router-scale-*.tsv`.
+
+```sh
+ROUTES="120 1000 10000" GROUP_COUNT="0 12" RUNS=3 ./benchmarks/stratus/router_scale.sh
+SEAL_ONLY=1 ROUTES=10000 GROUP_COUNT=12 ./nimcache/bench-router-scale
+```
+
+Para 120/1000 rutas el throughput no se degrada; a 10k el costo es de
+`seal()` (cientos de ms), no del dispatch. Ver
+[docs/enhancements/router.md](../docs/enhancements/router.md).
+
 ## Cómo correr
 
 ```sh
@@ -196,7 +229,7 @@ ONLY=stratus ENDPOINTS="text users mw big" DURATION=3 RUNS=5 ./benchmarks/run.sh
 2. **Fixed-rate / wrk2** para separar throughput de coordinación abierta.
 3. **Headers lazy por TagId**:
    [docs/enhancements/headers.md](../docs/enhancements/headers.md).
-4. **Router**: trie de dispatch y `trimSlash` sin alloc en 404:
+4. **Router**: trie de dispatch, grupos y `seal()` escalable:
    [docs/enhancements/router.md](../docs/enhancements/router.md).
 5. TLS y JSON parse real.
 

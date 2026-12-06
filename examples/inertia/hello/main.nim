@@ -35,7 +35,7 @@ let app = stratus(newGraph())
     version = "1",
     title = "Hello",
     entry = entry)))
-  .mount("/", routes().get("/", home))
+  .mount(routes().get("/", home))
 
 proc main() {.passive, raises.} =
   let port = configEnv.getPort("STRATUS_PORT", 18080'u16).valueOrExit()

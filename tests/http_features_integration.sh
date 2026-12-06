@@ -88,6 +88,10 @@ body=$(curl -sS --max-time 3 "$base/api/users/7")
 [ "$body" = "user 7" ] || fail "custom IntoResponse/handler: $body"
 body=$(curl -sS --max-time 3 "$base/api/nope")
 echo "$body" | grep -q 'api: Not Found' || fail "custom FaultRenderer: $body"
+body=$(curl -sS --max-time 3 "$base/api/v1/health")
+[ "$body" = '{"ok":true}' ] || fail "nested group health: $body"
+body=$(curl -sS --max-time 3 "$base/api/v1/nope")
+echo "$body" | grep -q 'api: Not Found' || fail "inherited FaultRenderer: $body"
 code=$(curl -sS -o "$root/nimcache/http-features-500" -w '%{http_code}' --max-time 3 "$base/api/boom")
 [ "$code" = "500" ] || fail "custom 500 status: $code"
 grep -q 'api: Internal Server Error' "$root/nimcache/http-features-500" || fail "custom 500 body"

@@ -50,7 +50,7 @@ let app = stratus(newGraph())
     version = "1",
     title = "Paper",
     shared = demoShared).withRoot(paperShell())))
-  .mount("/", demoRoutes(home))
+  .mount(demoRoutes(home))
 
 proc main() {.passive, raises.} =
   let port = configEnv.getPort("STRATUS_PORT", 18082'u16).valueOrExit()

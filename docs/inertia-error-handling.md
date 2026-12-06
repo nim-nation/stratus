@@ -191,8 +191,9 @@ program importing `stratus/http/{types,exchange,router}` compiles with only
 
 `Router`, `Route`, the per-prefix fallbacks and the `Exchange` carry
 `rendererSet`. `routes()` starts it false; `.render(f)` sets it true;
-`dispatch` copies it for the matched route or the 404 fallback. The error
-bridge only replaces the default renderer:
+`flatten` propagates the effective renderer **and** `rendererSet` to child
+groups; `dispatch` copies them for the matched route or the 404 fallback. The
+error bridge only replaces the default renderer:
 
 ```nim
 if bridge and not x.rendererSet:
@@ -205,7 +206,7 @@ That is what lets an API subtree mounted under the Inertia router keep
 ```nim
 stratus(g)
   .around(inertiaMiddleware(ia))
-  .mount("/api", routes().render(problemJson()).get("/users", users))
+  .mount(group("/api").render(problemJson()).get("/users", users))
 ```
 
 Without the flag the middleware would overwrite the API's renderer because

@@ -1,0 +1,25 @@
+# timestamp=20261205T232159Z
+# commit=5df5948
+# label=post-groups
+# machine=Darwin_27.0.0_arm64
+# cpu=Apple M4 Max
+# runs=3
+# duration_s=3
+# concurrency=50
+config	routes	groups	target	req_s	p99_ms
+# routes=120 groups=0 seal_ticks=211 seal_ms=0.211
+flat	120	0	/r0/1	128918.8710026341	0.837
+flat	120	0	/r119/1	129336.81608202426	0.924
+flat	120	0	/nope	122731.11567765831	0.912
+# routes=120 groups=12 seal_ticks=106 seal_ms=0.106
+grouped	120	12	/g0/r0/1	121766.07545548565	1.054
+grouped	120	12	/g11/r9/1	126206.92279832957	0.911
+grouped	120	12	/nope	125939.4614132712	0.845
+# routes=1000 groups=0 seal_ticks=6386 seal_ms=6.386
+flat	1000	0	/r0/1	127391.74129379935	0.839
+flat	1000	0	/r999/1	126826.79342861948	0.834
+flat	1000	0	/nope	126769.49214624615	0.841
+# routes=996 groups=12 seal_ticks=3878 seal_ms=3.878
+grouped	1000	12	/g0/r0/1	128732.49459861519	0.843
+grouped	1000	12	/g11/r82/1	126662.00979142995	0.834
+grouped	1000	12	/nope	127385.1250739248	0.865

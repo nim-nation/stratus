@@ -3,10 +3,15 @@
 #
 #   ./benchmarks/run.sh
 #   ONLY="stratus" ENDPOINTS="text users mw big" DURATION=3 RUNS=5 ./benchmarks/run.sh
+#   LABEL=pre-groups ONLY=stratus ENDPOINTS="text users mw big" RUNS=5 ./benchmarks/run.sh
 #
 # results.tsv      app, endpoint, median req/s, median mean-ms, median p99-ms,
 #                  median cpu%, peak rss MB
 # results-runs.tsv app, endpoint, run, req/s, mean-ms, p99-ms, cpu%, rss MB
+#
+# Every run is also copied to benchmarks/history/<stamp>-<sha>-<label>.tsv
+# and summarized in benchmarks/history/index.tsv. Set HISTORY=0 for an ad hoc
+# run that should not be recorded.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -21,6 +26,26 @@ out="$bench/results.tsv"
 runsout="$bench/results-runs.tsv"
 body='{"n":1,"pad":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}'
 mid=$(( (runs + 1) / 2 ))
+label=$(printf '%s' "${LABEL:-adhoc}" | tr -c 'A-Za-z0-9._-' '-')
+history=${HISTORY:-1}
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+sha=$(cd "$root" && git rev-parse --short HEAD 2>/dev/null || echo unknown)
+if (cd "$root" && git status --porcelain --untracked-files=no 2>/dev/null | head -n 1 | grep -q .); then
+  dirty=1
+else
+  dirty=0
+fi
+nimony_version=$("$nimony" --version 2>&1 | head -n 1 | tr '\t' ' ' || echo unknown)
+machine=$(uname -srm | tr ' ' '_')
+pool=${STRATUS_POOL:-default}
+if command -v sysctl >/dev/null 2>&1 && sysctl -n machdep.cpu.brand_string >/dev/null 2>&1; then
+  cpu=$(sysctl -n machdep.cpu.brand_string)
+elif [ -r /proc/cpuinfo ]; then
+  cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -n 1)
+else
+  cpu=unknown
+fi
+cpu=$(printf '%s' "$cpu" | tr '\t' ' ')
 : > "$out"
 : > "$runsout"
 
@@ -170,6 +195,38 @@ case " $only " in
       --app-dir "$bench/fastapi" --port 3006 --log-level warning || echo "fastapi: failed"
     ;;
 esac
+
+if [ "$history" = "1" ] && [ -s "$out" ]; then
+  mkdir -p "$bench/history"
+  hist="$bench/history/$stamp-$sha-$label.tsv"
+  {
+    printf '# timestamp=%s\n' "$stamp"
+    printf '# commit=%s\n' "$sha"
+    printf '# dirty=%s\n' "$dirty"
+    printf '# label=%s\n' "$label"
+    printf '# machine=%s\n' "$machine"
+    printf '# cpu=%s\n' "$cpu"
+    printf '# nimony=%s\n' "$nimony_version"
+    printf '# pool=%s\n' "$pool"
+    printf '# duration_s=%s\n' "$duration"
+    printf '# concurrency=%s\n' "$concurrency"
+    printf '# runs=%s\n' "$runs"
+    printf '# endpoints=%s\n' "$endpoints"
+    printf '# only=%s\n' "$only"
+    cat "$out"
+  } > "$hist"
+  idx="$bench/history/index.tsv"
+  if [ ! -f "$idx" ]; then
+    printf 'timestamp\tcommit\tdirty\tlabel\tapp\tendpoint\treq_s\tmean_ms\tp99_ms\tcpu_pct\trss_mb\tduration_s\tconcurrency\truns\tpool\tmachine\tnimony\n' > "$idx"
+  fi
+  awk -F '\t' -v ts="$stamp" -v sha="$sha" -v dirty="$dirty" -v label="$label" \
+      -v duration="$duration" -v concurrency="$concurrency" -v runs="$runs" \
+      -v pool="$pool" -v machine="$machine" -v nimony="$nimony_version" \
+      '{printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \
+        ts, sha, dirty, label, $1, $2, $3, $4, $5, $6, $7, duration, concurrency, runs, pool, machine, nimony}' \
+      "$out" >> "$idx"
+  echo "history: $hist"
+fi
 
 echo
 echo "wrote $out and $runsout"

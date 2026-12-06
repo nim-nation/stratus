@@ -109,7 +109,8 @@ inertia(version: "1")    # no: se parsea como construcción de objeto
   El post-proceso muta `x.pending` o un `var Response`; nunca responde de
   nuevo.
 - Por ruta: `routes().get("/x").around(mw).handle(h)`.
-- Por subárbol: `routes().around(mw).onResponse(f)`.
+- Por subárbol: `group("/api").around(mw).onResponse(f)`. Es la forma
+  recomendada; `mount("/api", routes()...)` sin grupo es de bajo nivel.
 - Request ids: `around(requestIdMiddleware())` (módulo
   `stratus/http/requestid`). El handler lee `requestId(x)`; el header y el
   binding son parte de la misma política.
@@ -121,6 +122,36 @@ func withServerTag(): Middleware =
       next(x)
       x.pending.setHeader("x-stratus", "demo")
 ```
+
+## Grupos
+
+Un grupo es un `Router` con prefijo. **Es la forma recomendada para
+organizar una app**: un módulo no repite `/api` en cada ruta y comparte
+middleware y renderer con todo el subárbol. El ejemplo compilable es
+`examples/hello/main.nim`.
+
+```nim
+let api = group("/api")
+  .render(problemJson())
+  .around(requireApiKey())
+  .get("/users", listUsers)
+
+let app = stratus(g)
+  .around(withServerTag())
+  .mount(api)
+```
+
+- `group(p)` construye; `mount` adjunta. El prefijo se compone en
+  `seal()`; `dispatch` sigue viendo una tabla plana.
+- Middleware y renderer se heredan por subárbol. Un `.render(f)` del hijo
+  pisa el del padre.
+- `mount("/otro", g)` compone: `/otro` + `g.prefix`.
+- Los prefijos son estáticos. Un `:param` va en la ruta, no en el grupo.
+- Un grupo por prefijo. Para partir rutas del mismo prefijo, anidá subgrupos
+  dentro de un grupo común.
+- Preferí `group("/api")` a `mount("/api", routes()...)`: el grupo tiene
+  nombre, se reutiliza y se anida. No uses `mount("/", ...)` para dar
+  middleware a una ruta; usá `RouteDef` o un grupo.
 
 ## Terminales
 

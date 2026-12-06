@@ -36,7 +36,7 @@ let app = stratus(newGraph())
     title = "Nimony × drift",
     entry = entry,
     shared = demoShared)))
-  .mount("/", demoRoutes(home))
+  .mount(demoRoutes(home))
 
 proc main() {.passive, raises.} =
   let port = configEnv.getPort("STRATUS_PORT", 8080'u16).valueOrExit()

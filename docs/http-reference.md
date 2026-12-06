@@ -6,6 +6,10 @@ cuándo **no** usarlo. La guía de estilo está en
 compilador, en [backend-design.md](backend-design.md). Inertia tiene su
 propia guía en [inertia.md](inertia.md).
 
+Los snippets de esta página se mantienen compilables en `examples/` o en
+`tests/`. Un snippet que no está en ninguno de los dos es deuda de
+documentación, no documentación.
+
 ## Principios
 
 - Los valores son valores: `Request`, `Response`, `Fault`, `Page`.
@@ -104,10 +108,19 @@ el campo `detail` de un 500.
 ### Elegir el renderer
 
 ```nim
-let app = stratus(g)
-  .mount("/api", routes().render(problemJson()).get("/users", listUsers))
-  .mount("/internal", routes().render(faultText()).get("/health", health))
+let api = group("/api")
+  .render(problemJson())
+  .get("/users", listUsers)
+let internal = group("/internal")
+  .render(faultText())
+  .get("/health", health)
+let app = stratus(g).mount(api).mount(internal)
 ```
+
+La forma recomendada es un grupo por prefijo. `mount("/api", routes()...)`
+sigue siendo válido como forma de bajo nivel (un subárbol descartable o un
+test), pero no para organizar módulos: no tiene nombre, no se anida y no se
+reutiliza.
 
 - `problemJson()`: RFC 9457 (`application/problem+json`). Es el default del
   router; usalo en subárboles API.
@@ -133,6 +146,9 @@ Reglas:
 - No construyas un renderer por request; la factory corre en `seal()`.
 - `rendererSet` marca un renderer explícito. Un middleware de fallback debe
   comprobar `not x.rendererSet` antes de instalar el suyo.
+- El renderer se hereda por subárbol: un grupo sin `.render` usa el del
+  padre; un `.render` explícito del hijo gana. `rendererSet` viaja con la
+  herencia.
 
 ## IntoResponse
 
@@ -221,23 +237,36 @@ x.fail(forbidden("nope"))             # Fault -> renderer montado
 
 ## Router
 
+Un grupo es un `Router` con un prefijo relativo. `group(prefix)` construye;
+`mount` lo adjunta. El prefijo se compone en `seal()`, no por request. **Es
+la forma recomendada para organizar módulos.** `mount("/api", routes()...)`
+sin grupo sigue funcionando, pero es la forma de bajo nivel: no tiene nombre,
+no se anida y no se reutiliza. El ejemplo compilable es
+`examples/hello/main.nim`.
+
 ```nim
+let api = group("/api")
+  .around(requireApiKey())            # Middleware del grupo
+  .render(problemJson())              # Renderer heredado por el subárbol
+  .get("/users", listUsers)
+  .post("/users", createUser)
+  .get("/users/:id").before(auth).handle(getUser)
+  .delete("/users/:id", deleteUser)
+  .get("/admin")
+    .before(auth)
+    .onResponse(noStore())
+    .handle(admin)
+
 let app = stratus(g)
-  .around(requestLogger())            # Middleware
+  .around(requestLogger())            # Middleware de app
   .before(auth)                       # Handler pre
   .onResponse(addServerHeader())      # ResponseFilter
-  .mount("/api", routes()
-    .render(problemJson())
-    .get("/users", listUsers)
-    .post("/users", createUser)
-    .put("/users/:id", replaceUser)
-    .patch("/users/:id", patchUser)
-    .delete("/users/:id", deleteUser)
-    .get("/admin")
-      .before(auth)
-      .onResponse(noStore())
-      .handle(admin))
+  .mount(api)                         # /api/users, /api/admin, ...
 ```
+
+Los handlers `requireApiKey`, `auth` y `admin` son ilustrativos; la misma
+forma de grupo, con middleware y rutas reales, está compilada en
+`examples/hello/main.nim`.
 
 - `get/post/put/delete/patch(path, handler)` registran sin middleware de
   ruta.
@@ -245,18 +274,37 @@ let app = stratus(g)
   `.around`, `.onResponse` y `.handle(handler)`.
 - `routes().route("GET", TagId, path)` existe para un tag explícito; para
   verbos desconocidos usá `route(meth, path)` (compara por string).
-- `mount(prefix, router)` compone; el prefijo se normaliza en `seal()`.
-- `render(f)` elige el formato de los faults de ese subárbol.
-- `seal()` valida el grafo, rutas duplicadas y `:param` repetidos; devuelve
-  `Result[Sealed, SealError]`. Un error de ruta es de arranque, no un 500.
-- `manifest(sealed)` lista `(meth, path)`; `routeCount(sealed)` cuenta.
-  Son para tooling/logs, no para dispatch.
+- `group(prefix)` no monta nada: devuelve un `Router` con ese prefijo.
+  `mount(g)` usa `g.prefix`; `mount("/otro", g)` **compone** y da
+  `/otro` + `g.prefix`.
+- Los prefijos se normalizan: `"api"`, `"api/"` y `"//api//"` son
+  `/api`; `""` y `"/"` son la raíz.
+- Los grupos se anidan: `group("/api").mount(group("/v1"))` responde en
+  `/api/v1/...`.
+- Middleware y renderer se heredan por subárbol. Un `.render(f)` explícito
+  del hijo pisa el del padre; `rendererSet` viaja con la herencia.
+- Un 404 bajo `/api` corre la cadena y el renderer del grupo `/api`; uno
+  bajo `/api/v1` usa el prefijo más largo. El fallback raíz es de la app.
+- Los prefijos son **estáticos**: un `:param` en `group`/`mount` es error
+  de `seal()` (`reParamInPrefix`). Ponelo en la ruta:
+  `group("/tenants").get("/:tenant/users", list)`.
+- `seal()` valida el grafo, ciclos de mounts, rutas duplicadas por **forma**
+  y `:param` repetidos; devuelve `Result[Sealed, SealError]`. Un error de
+  ruta es de arranque, no un 500. `/u/:id` y `/u/:userId` colisionan porque
+  el trie tiene un solo hijo `:param` por nodo.
+- `manifest(sealed)` lista `(meth, path)` ya aplanados; `routeCount(sealed)`
+  cuenta. Son para tooling/logs, no para dispatch.
 
 Cuándo no:
 
+- No agregues un tipo `Group` aparte: un grupo es un `Router` con prefijo.
 - No uses `mount("/", ...)` solo para dar middleware a una ruta; usá
-  `RouteDef`.
-- No montes dos veces la misma `(método, path)`: `seal()` falla.
+  `RouteDef` o un grupo con prefijo.
+- No montes dos veces la misma `(método, forma)`: `seal()` falla.
+- No pongas `:params` en el prefijo; el fallback 404 los matchea como string.
+- No busques `.render` en `RouteDef`: todavía no existe. Para una excepción
+  de formato, usá un subgrupo. El caso por ruta está especificado como
+  follow-up en [enhancements/router.md](enhancements/router.md).
 - No metas lógica de request en el composition root.
 
 ## Middleware

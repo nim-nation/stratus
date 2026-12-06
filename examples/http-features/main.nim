@@ -13,7 +13,9 @@
 ##   curl -i localhost:18084/peer
 ##   curl -i localhost:18084/request-id
 ##   curl -i localhost:18084/api/users/7
+##   curl -i localhost:18084/api/v1/health
 ##   curl -i localhost:18084/api/nope
+##   curl -i localhost:18084/api/v1/nope
 ##   curl -i localhost:18084/internal/health
 ##   curl -i -X PUT    localhost:18084/resources/7
 ##   curl -i -X PATCH  localhost:18084/resources/7
@@ -121,30 +123,37 @@ proc requestIdH(x: Exchange) {.passive.} =
 proc boom(x: Exchange) {.passive.} =
   x.fail(internal("feature demo: this string stays in the log"))
 
+let web = group("")
+  .get("/health", health)
+  .get("/empty", emptyH)
+  .get("/header", headerH)
+  .get("/peer", peerH)
+  .get("/request-id", requestIdH)
+  .get("/redirect", redirectH)
+  .get("/stream", streamH)
+  .get("/resources/:id").around(withRouteTag()).handle(getResourceH)
+  .put("/resources/:id", replaceH)
+  .patch("/resources/:id", patchH)
+  .delete("/resources/:id", deleteH)
+  .get("/guarded").before(requireDemo).handle(guardedH)
+
+let api = group("/api")
+  .render(prefixed("api: "))
+  .get("/users/:id", userH)
+  .get("/boom", boom)
+  .mount(group("/v1").get("/health", health))
+
+let internal = group("/internal")
+  .render(faultText())
+  .get("/health", health)
+
 let app = stratus(newGraph())
   .around(requestIdMiddleware())
   .around(withServerTag())
   .onResponse(serverHeader())
-  .mount("/", routes()
-    .get("/health", health)
-    .get("/empty", emptyH)
-    .get("/header", headerH)
-    .get("/peer", peerH)
-    .get("/request-id", requestIdH)
-    .get("/redirect", redirectH)
-    .get("/stream", streamH)
-    .get("/resources/:id").around(withRouteTag()).handle(getResourceH)
-    .put("/resources/:id", replaceH)
-    .patch("/resources/:id", patchH)
-    .delete("/resources/:id", deleteH)
-    .get("/guarded").before(requireDemo).handle(guardedH))
-  .mount("/api", routes()
-    .render(prefixed("api: "))
-    .get("/users/:id", userH)
-    .get("/boom", boom))
-  .mount("/internal", routes()
-    .render(faultText())
-    .get("/health", health))
+  .mount(web)
+  .mount(api)
+  .mount(internal)
 
 proc main() {.passive, raises.} =
   let sealed = app.seal().need()
