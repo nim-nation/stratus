@@ -528,7 +528,7 @@ merge; `X-Inertia-Infinite-Scroll-Merge-Intent: prepend` mueve el merge a
 ## Tests
 
 ```sh
-export NIMONY=$HOME/Development/projects/nimony-src/bin/nimony
+export NIMONY=nimony
 ./run-tests.sh                   # incluye test_inertia_*.nim
 ./tests/inertia_integration.sh   # compila examples/inertia/app y lo maneja con curl
 ```
