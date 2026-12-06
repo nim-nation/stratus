@@ -38,4 +38,21 @@ eqInt(h.getAll("missing").len, 0, "getAll empty when absent")
 h.add("X-Empty", "")
 eqBool(h.has("x-empty"), true, "has present with an empty value")
 
+
+block removeHeader:
+  var h2: Headers = @[]
+  h2.add("X-A", "1")
+  h2.add("x-a", "2")
+  h2.add("X-B", "3")
+  h2.removeHeader("x-a")
+  eqInt(h2.len, 2, "removeHeader drops one")
+  eqStr(h2.get("X-A"), "2", "removeHeader keeps later duplicate")
+  eqStr(h2.get("X-B"), "3", "removeHeader keeps others")
+  h2.removeHeader("missing")
+  eqInt(h2.len, 2, "removeHeader ignores absent")
+
+  var r = text("x")
+  r.setHeader("Location", "/next")
+  r.removeHeader("location")
+  eqStr(r.headers.get("Location"), "", "response removeHeader")
 finish()

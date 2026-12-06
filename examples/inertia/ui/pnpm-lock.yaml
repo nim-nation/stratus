@@ -13,7 +13,7 @@ importers:
         version: 3.11.0
       '@nimgular/drift':
         specifier: file:../../../../drift
-        version: file:../../../../drift
+        version: file:../../../../drift(@solidjs/web@2.0.4(solid-js@2.0.4))(solid-js@2.0.4)
       '@solidjs/web':
         specifier: ^2.0.4
         version: 2.0.4(solid-js@2.0.4)
@@ -76,6 +76,9 @@ packages:
 
   '@nimgular/drift@file:../../../../drift':
     resolution: {directory: ../../../../drift, type: directory}
+    peerDependencies:
+      '@solidjs/web': ^2.0.4
+      solid-js: ^2.0.4
 
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
@@ -647,10 +650,12 @@ snapshots:
       '@tybys/wasm-util': 0.10.5
     optional: true
 
-  '@nimgular/drift@file:../../../../drift':
+  '@nimgular/drift@file:../../../../drift(@solidjs/web@2.0.4(solid-js@2.0.4))(solid-js@2.0.4)':
     dependencies:
       '@inertiajs/core': 3.11.0
+      '@solidjs/web': 2.0.4(solid-js@2.0.4)
       es-toolkit: 1.53.2
+      solid-js: 2.0.4
     transitivePeerDependencies:
       - axios
 

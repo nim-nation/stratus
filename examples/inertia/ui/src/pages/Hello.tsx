@@ -1,4 +1,5 @@
 import type { JSX } from '@solidjs/web'
+import { Head } from '@nimgular/drift'
 
 type HelloProps = {
   message?: string
@@ -7,6 +8,7 @@ type HelloProps = {
 export default function Hello(props: HelloProps): JSX.Element {
   return (
     <div class="shell hello">
+      <Head title="Hello" />
       <main class="page">
         <section class="hero">
           <p class="eyebrow">hello · the smallest example</p>

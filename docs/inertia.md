@@ -138,6 +138,11 @@ let sharedProps = @[
 - `sharedValue` captura un valor constante en `seal()`.
 - Las shared se evalúan primero; una prop de página con el mismo nombre la
   reemplaza.
+- En un partial reload las shared son props normales: viaja solo la que el
+  cliente pide. El cliente ya tiene las demás en memoria. `sharedAlways` (o
+  `sharedAlwaysValue`) es la excepción que sobrevive `only` y `except`.
+- El page object siempre lleva `sharedProps` con los nombres declarados, para
+  que el cliente sepa qué props son shared en una visita optimista.
 - No pongas datos de una sola página en shared: viajan en todas.
 
 ## API de request
@@ -145,11 +150,16 @@ let sharedProps = @[
 ```nim
 if isInertia(x):
   let info = requestInfo(x)
-  # info.isInertia, info.version, info.component
+  # info.isInertia, info.prefetch, info.version, info.component
   # info.only, info.exceptData, info.reset, info.exceptOnce
+  # info.errorBag, info.scrollIntent
 ```
 
-- `isInertia(x)` es el check barato de `X-Inertia: true`.
+- `isInertia(x)` mira la presencia de `X-Inertia` (el valor no importa),
+  igual que los adaptadores oficiales.
+- `isPrefetch(x)` detecta `Purpose: prefetch`.
+- `matchesOnly`/`matchesExcept` aplican la regla bidireccional de paths
+  anidados que usa `page.nim`.
 - `requestInfo(x)` decodifica todos los headers una vez; es lo que usa
   `page.nim`. No inventes otra política de partial reload.
 - `currentUrl(x, override)` devuelve path + query, o el override de
@@ -160,8 +170,9 @@ if isInertia(x):
 - `splitList(s)` es el parser de listas separadas por coma; está exportado
   para tests y adapters.
 
-`X-Inertia-Reset` se decodifica en `RequestInfo.reset` pero **todavía no se
-aplica**: no prometas reset de scroll/infinite scroll.
+`X-Inertia-Reset` se aplica: suprime la metadata de merge/prepend/deep y
+marca `reset: true` en `scrollProps`. `X-Inertia-Infinite-Scroll-Merge-Intent:
+prepend` mueve un merge a `prependProps` en el partial.
 
 ## El page object
 
@@ -183,13 +194,21 @@ primera pintura, en una visita y en un partial reload.
   "prependProps": [],
   "deepMergeProps": [],
   "matchPropsOn": ["feed.id"],
-  "onceProps": { "countries": { "prop": "countries" } }
+  "onceProps": { "countries": { "prop": "countries" } },
+  "sharedProps": ["auth", "app"],
+  "scrollProps": { "users": { "pageName": "page", "currentPage": 2, "previousPage": 1, "nextPage": 3 } },
+  "liveProps": { "messages": { "listeners": [{ "channel": { "type": "public", "name": "chat" }, "events": ["message.created"] }] } },
+  "clearHistory": false,
+  "encryptHistory": false,
+  "preserveFragment": false,
+  "preserveBigIntegers": false
 }
 ```
 
 `props` incluye `errors` siempre: plano para la bolsa por defecto y anidado
 para las bolsas con nombre (`props.errors.login.password`), que es lo que
-lee `useForm().errors` con `errorBag`.
+lee `useForm().errors` con `errorBag`. Si el cliente manda
+`X-Inertia-Error-Bag`, la bolsa por defecto se anida bajo ese nombre.
 
 ## API de página de bajo nivel
 
@@ -203,7 +222,12 @@ exportadas para tests/tooling son:
 - `respondPage(x, p, status = 200)`: el terminal que lee el binding.
 - `addProp`/`addMatch`: inserción de bajo nivel cuando un builder no alcanza.
 - `PropMode`/`PropFlag`: la regla de inclusión y las flags de merge.
-- `propIndex(p, name)`: índice de una prop de página, `-1` si no está.
+- `propIndex`/`liveIndex`/`scrollIndex`: índice de una prop, `-1` si no está.
+- `livePublic`/`livePrivate`/`liveListener`: metadata de live props.
+- `scrollMeta`/`scrollMetaS`/`pageValue`: metadata de paginación numérica o
+  cursor; `JsonNode` es un cursor, no un `ref` nulleable.
+- `liveWriter`/`scrollWriter` y `deferredMerge`/`deferredPrepend`/
+  `deferredDeepMerge`/`deferredOnce`: las variantes con writer.
 
 No uses estas formas para saltearte el binding o el middleware: el handler
 normal no recibe el adapter.
@@ -224,6 +248,12 @@ let p = page("Users/Index")
   .prepend("newest", newest)
   .deepMerge("filters", filters)
   .once("countries", countries)         # una vez por sesión del cliente
+  .once("roles", roles, key = "roles", fresh = true)
+  .deferredMerge("activity", activityWriter, matchOn = "id")
+  .live("messages", messages,
+    listeners = @[liveListener(livePublic("chat"), @["message.created"])])
+  .scroll("users", usersPage, scrollMeta("page", 2, 1, 3), matchOn = "id")
+  .withEncryptHistory()
   .flash("success", "Saved")
   .error("email", "is required")
   .errorIn("login", "password", "too short")
@@ -243,6 +273,11 @@ p.putWriter("users", proc (b: JsonBuilder) = b.put(users))
 p.mergeWriter("feed", proc (b: JsonBuilder) = b.put(feed), "id")
 ```
 
+Los paths con punto se filtran como props separadas: un partial `only:
+["user.name"]` manda `user.name` y no `user.role`. Si declarás un objeto
+entero con `put("user", %*{...})`, el valor viaja entero; para filtrado
+interno declaralo con paths separados (`put("user.name", ...)`).
+
 Las formas con valor (`put`, `always`, `optional`, `merge`, `prepend`,
 `deepMerge`, `once`, `flash`) son **templates**, no macros. Nimony 0.6.5 no
 puede resolver el encoder genérico de `T` dentro de un closure; el template
@@ -254,7 +289,7 @@ perezoso. La API se ve como un proc y no hay árbol por prop.
 | Modo | Carga completa | Partial reload |
 |---|---|---|
 | `put` | sí | solo si `X-Inertia-Partial-Data` la nombra |
-| `always` | sí | sí (salvo `X-Inertia-Partial-Except`) |
+| `always` | sí | sí, incluso con `X-Inertia-Partial-Except` |
 | `optional` | no | solo si la nombra |
 | `deferred` | no (se anuncia) | solo si la nombra |
 
@@ -263,7 +298,8 @@ página; si no, la request se trata como carga completa. Un partial reload
 solo se reconoce cuando hay `only`, `except` o `reset`.
 
 Las props compartidas se evalúan primero y una prop de página con el mismo
-nombre la reemplaza.
+nombre la reemplaza. En un partial reload se filtran como cualquier `put`,
+salvo `sharedAlways`.
 
 ## Redirects
 
@@ -281,6 +317,16 @@ x.respond(inertiaLocation("https://example.com/login"))
 
 `redirect` y `inertiaLocation` son valores: el handler sigue teniendo un solo
 terminal.
+
+El middleware normaliza además las respuestas que no usan esos helpers:
+
+- un `301`/`302` después de `PUT`, `PATCH`, `DELETE` o `QUERY` pasa a `303`;
+- un `Location` externo (no empieza con `/`) en una visita Inertia pasa a
+  `409 + X-Inertia-Location`, que es la forma de pedir un full visit;
+- un `Location` con `#` pasa a `409 + X-Inertia-Redirect` para que el browser
+  conserve el fragmento; en un prefetch no se convierte;
+- un `200` con body vacío redirige con `303` al path del `Referer` (o `/`);
+- el `409` de versión vieja incluye `X-Inertia-Version`.
 
 ## Errores y páginas de error
 
@@ -385,10 +431,99 @@ manda toda la metadata v3. Lo que el MVP de `drift` expone hoy:
 | Deferred | sí | sí: el core pide el prop y aparece en `props` |
 | Once | sí | sí (core) |
 | Errores y flash | sí | `useForm().errors`, `page.flash` |
-| Live props, scroll props, `<Deferred>`, `<WhenVisible>`, polling | no | no |
+| Live props | sí | `pulseLive` + `liveProps` |
+| Scroll props | sí | `<InfiniteScroll>` |
+| Deferred / WhenVisible | sí | `<Deferred>` / `<WhenVisible>` |
+| Polling / prefetch | sí | `usePoll` / `usePrefetch` |
+| Head management | n/a | `<Head>` (Solid `useHead`) |
 
-Live props quedan afuera a propósito: necesitan un transporte websocket que
-el stack no tiene.
+## Live props con pulse
+
+El servidor no conoce pulse: `stratus/http/inertia` solo arma la metadata
+`liveProps`. El socket y el publisher viven en `pulse`.
+
+```nim
+import pulse, pulse/stratus, pulse/inertia
+
+let hub = newHub()
+let live = newLiveHub(hub)
+
+proc chatPage(x: Exchange) {.passive.} =
+  x.respondPage(page("Chat")
+    .live("messages", messages,
+      listeners = @[liveListener(livePublic("chat"),
+                                 @["message.created"])]))
+
+proc sendMessage(x: Exchange) {.passive.} =
+  # ... guardar el mensaje ...
+  discard live.publishTo(x, public("chat"), "message.created",
+                         %*{"messages": next})
+  x.respond(redirect("/"))
+
+let app = stratus(newGraph())
+  .around(inertiaMiddleware(ia))
+  .mount("/", routes()
+    .get("/", chatPage)
+    .post("/messages", sendMessage)
+    .ws("/live", hub, proc (s: Session) {.passive.} = liveLoop(s)))
+```
+
+- `InertiaChannel`/`livePublic`/`liveListener` son los tipos del page object.
+  `LiveChannel`/`public` son los de `pulse/inertia`; se llaman distinto para
+  que un import de ambos no colisione.
+- `live.publishTo` lee `X-Socket-Id` y lo pasa como `exceptSocketId`, así la
+  pestaña que originó el cambio no lo aplica dos veces.
+- El envelope lleva `event`, `props`, `channel` y opcionalmente `socketId`.
+  Core lo entrega al transporte de `drift` (`pulseLive`).
+- `docs/inertia-live.md` de pulse tiene el contrato y el estado del transporte.
+
+## Sesiones, flash y errores con helm
+
+`helm/inertia` llena los providers del adapter; el kernel no importa helm.
+
+```nim
+let ia = withInertiaSessions(inertia(version = "1"))
+let app = stratus(newGraph())
+  .around(withSessions(store, cfg))      # primero: el provider necesita la sesión
+  .around(inertiaMiddleware(ia))
+  .mount("/", routes()...)
+```
+
+```nim
+proc subscribe(x: Exchange) {.passive.} =
+  let s = sessionOf(x)
+  let errors = @[ErrorEntry(bag: "", field: "email", message: "required")]
+  if errors.len > 0:
+    s.putErrors(errors)                  # se consume en la próxima página
+    x.respond(redirect("/subscribe"))
+  else:
+    s.flash("success", "Welcome!")
+    x.respond(redirect("/subscribe"))
+```
+
+- `putErrors`/`flashErrors` escriben `props.errors`; `flash` escribe
+  `page.flash`.
+- `markClearHistory`, `markEncryptHistory` y `markPreserveFragment` setean los
+  flags de la próxima página.
+- Flash, errores y flags se consumen una sola vez.
+- Límite actual de helm: `Session.flash` guarda strings. Para un flash con
+  objetos, usá `page.flash(name, value)` en el handler que renderiza la página
+  o extendé el payload de helm.
+- Ejemplo completo: `examples/inertia/session`.
+
+## Scroll props
+
+```nim
+x.respondPage(page("Users")
+  .scroll("users", pageOfUsers,
+    scrollMeta("page", current = 2, previous = 1, next = 3),
+    matchOn = "id"))
+```
+
+El page object anuncia `scrollProps` y el merge path `users.data` (el wrapper
+por defecto es `data`). `X-Inertia-Reset` marca `reset: true` y suprime el
+merge; `X-Inertia-Infinite-Scroll-Merge-Intent: prepend` mueve el merge a
+`prependProps`.
 
 ## Tests
 
@@ -402,13 +537,20 @@ El integration prueba: primera pintura HTML, visita JSON, 409 de versión,
 partial reload, deferred, path params, errores de validación, 303, páginas de
 error (404 de ruta y de handler, 403, 500 sin detalle, HTML y JSON) y el 413
 de body limit, que sigue siendo `problem+json` aunque la visita sea Inertia.
+`inertia_extras_integration.sh` agrega live props (metadata + POST) y sesiones
+(errores, flash, fragment redirect y preserveFragment).
 
 ## Limitaciones conocidas
 
-- Live props, scroll props y polling no están implementados.
-- `X-Inertia-Reset` se decodifica pero todavía no se aplica (reset de
-  infinite scroll).
-- No hay sesiones: el ejemplo pasa el flash por la query del redirect.
+- Live props public/private están implementados con pulse. Presence,
+  encrypted-private y multi-node siguen en el roadmap de pulse.
+- `rescuedProps` todavía viaja como `[]`: los writers de props son
+  no-raising en Nimony 0.6.5, así que un deferred que falla no se puede
+  rescatar sin cambiar el tipo del writer. Documentado, no simulado.
+- El flash de helm guarda strings; un flash con JSON arbitrario necesita
+  `page.flash` o extender el payload de helm.
+- SSR sigue fuera: el shell es un `RootTemplate`, pero renderizar Solid
+  requiere un runtime JS. No hay sidecar de Node por decisión del stack.
 - El servidor no sirve archivos estáticos; en desarrollo Vite sirve el entry
   y las páginas.
 - `respondPage(p)` necesita que `inertiaMiddleware` esté montado en el

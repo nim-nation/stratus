@@ -9,6 +9,8 @@ cd "$root"
 "$nimony" c -o:"$root/nimcache/check-hello" examples/hello/main.nim
 "$nimony" c -o:"$root/nimcache/check-inertia-hello" examples/inertia/hello/main.nim
 "$nimony" c -o:"$root/nimcache/check-inertia-styled" examples/inertia/styled/main.nim
+"$nimony" c -p:"$root/../pulse/src" -o:"$root/nimcache/check-inertia-live" examples/inertia/live/main.nim
+"$nimony" c -p:"$root/../helm/src" -p:"$root/../anchor/src" -o:"$root/nimcache/check-inertia-session" examples/inertia/session/main.nim
 "$nimony" c -o:"$root/nimcache/check-http-features" examples/http-features/main.nim
 
 echo "examples: ok"

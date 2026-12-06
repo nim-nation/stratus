@@ -8,8 +8,10 @@ smaller: it has its own entry with one page and no navigation.
 | Example | Port | Entry | What it shows |
 |---|---|---|---|
 | `hello` | 18080 | `/src/views/hello.tsx` | The smallest page: one handler, one component, the default shell |
-| `app` | 8080 | `/src/views/app.tsx` | Shared props, flash, validation errors, a deferred prop, a merged feed, a once prop, path params, a 303 and error pages (404/403/500) |
+| `app` | 8080 | `/src/views/app.tsx` | Shared props, flash, validation errors, a deferred prop, a merged and an infinite-scroll feed, a once prop, path params, a 303, error pages (404/403/500) and a Labs page for the client helpers |
 | `styled` | 18082 | `/src/views/app.tsx` | The same routes and UI, with a custom `RootTemplate` (the static-SSR seam) |
+| `live` | 18084 | `/src/views/live.tsx` | Live props over pulse: two tabs, one message prop, `toOthers` |
+| `session` | 18086 | `/src/views/session.tsx` | helm sessions: flash, validation errors, fragment redirect |
 
 The shared demo data and handlers live in `examples/inertia/demo.nim`:
 `demoHome`, `usersIndex`, `usersShow`, `subscribeForm`, `subscribe`,
@@ -37,13 +39,17 @@ pnpm install
 PORT=5173 STRATUS_TARGET=http://localhost:8080  pnpm dev -- --bypass-lock  # app
 PORT=5174 STRATUS_TARGET=http://localhost:18080 pnpm dev -- --bypass-lock  # hello
 PORT=5175 STRATUS_TARGET=http://localhost:18082 pnpm dev -- --bypass-lock  # styled
+PORT=5176 STRATUS_TARGET=http://localhost:18084 pnpm dev -- --bypass-lock  # live
+PORT=5177 STRATUS_TARGET=http://localhost:18086 pnpm dev -- --bypass-lock  # session
 ```
 
 | Client | Server | Shows |
 |---|---|---|
-| http://localhost:5173 | `app` :8080 | shared props, flash, errors, deferred, merge, once, 303 |
+| http://localhost:5173 | `app` :8080 | shared props, flash, errors, deferred, merge, infinite scroll, once, 303, labs |
 | http://localhost:5174 | `hello` :18080 | the smallest page, no nav |
 | http://localhost:5175 | `styled` :18082 | the full UI under a custom `RootTemplate` |
+| http://localhost:5176 | `live` :18084 | open two tabs; send a message and both update |
+| http://localhost:5177 | `session` :18086 | flash and errors survive a redirect; fragment redirect |
 
 `STRATUS_TARGET` points the proxy at whichever server you want (default
 `http://localhost:8080`). `PORT` sets the Vite port and its `.vite-<PORT>`
@@ -65,6 +71,8 @@ mkdir -p bin
 nimony c -o:bin/inertia-hello  examples/inertia/hello/main.nim   # :18080
 nimony c -o:bin/inertia-app    examples/inertia/app/main.nim     # :8080
 nimony c -o:bin/inertia-styled examples/inertia/styled/main.nim  # :18082
+nimony c -p:../pulse/src -o:bin/inertia-live examples/inertia/live/main.nim  # :18084
+nimony c -p:../helm/src -p:../anchor/src -o:bin/inertia-session examples/inertia/session/main.nim  # :18086
 ```
 
 `STRATUS_PORT` changes the port; `STRATUS_INERTIA_ENTRY` changes the module
@@ -89,6 +97,9 @@ curl -s -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
   -H 'X-Inertia-Partial-Component: Home' \
   -H 'X-Inertia-Partial-Data: stats' localhost:8080/
 
+# infinite scroll: scrollProps + the merge path
+curl -s -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:8080/feed
+
 # a successful post is a 303 for the client to follow
 curl -i -X POST -H 'Content-Type: application/json' \
   -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
@@ -104,6 +115,25 @@ curl -i -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:8080/boom
 # a typo URL, full navigation: the branded HTML shell with status 404
 curl -i localhost:8080/nope
 ```
+
+## Live props and sessions
+
+```sh
+# live: the page metadata and a message
+curl -s -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:18084/
+curl -s -X POST -H 'Content-Type: application/json' \
+  -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' -H 'X-Socket-Id: tab' \
+  -d '{"text":"hello"}' localhost:18084/messages
+
+# session: errors and flash survive a redirect
+curl -s -i -c /tmp/sid -X POST -H 'Content-Type: application/json' \
+  -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
+  -d '{"name":"Ada","email":"bad"}' localhost:18086/subscribe
+curl -s -b /tmp/sid -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
+  localhost:18086/subscribe
+```
+
+`tests/inertia_extras_integration.sh` runs the same checks end to end.
 
 ## Error pages
 

@@ -12,10 +12,20 @@ stratus -> vessel + jot + glyph
 glyph   -> std
 anchor  -> stratus + vessel
 helm    -> anchor + stratus + vessel
+helm/inertia -> helm + stratus + jot
 breeze  -> vessel + stratus + siphon + tide + anchor + helm
 siphon  -> std
 tide    -> std/result
+lattice -> std + nifcore
+tome    -> lattice
+yurt    -> lattice
+pulse/ws, pulse/queue -> std
+pulse/stratus -> pulse + stratus
+pulse/inertia -> pulse + stratus + jot
 ```
+
+`lattice` es el modelo de datos NIF y el códec compartido; `tome` (TOML) y
+`yurt` (YAML) son front-ends que solo agregan parser/writer/plugin.
 
 `stratus` define `Exchange`, `Response`, `Headers` y `Middleware`;
 `anchor` y `helm` los usan. La app los compone con `.around(...)`.
@@ -126,6 +136,10 @@ func withServerTag(): Middleware =
 | `requestIdMiddleware`/`requestId(x)` | `stratus/http/requestid` (usa `glyph`) |
 | `cookies(x)`/`setCookie`/CSRF | `anchor` |
 | `withSessions`/`sessionOf` | `helm` |
+| Flash/errores/flags de sesión para Inertia | `helm/inertia` |
+| Metadata `liveProps` | `stratus/http/inertia` |
+| Socket y envelopes live | `pulse/stratus` + `pulse/inertia` |
+| Transporte live del cliente | `drift` (`pulseLive`) |
 | Store SQLite de sesiones | `breeze/session_store` |
 | `DbError`/`DbFailure -> Fault` | `breeze` |
 | `dep` | `breeze` |
@@ -161,11 +175,15 @@ Breeze solo contiene glue que necesita al menos dos de `vessel`,
 `Result`, va en tide. Si es HTTP puro, va en stratus. Si es SQL, va en
 siphon.
 
-## Sesiones e Inertia (futura revisión)
+## Sesiones, live props e Inertia
 
 `anchor` no necesita un adapter de Inertia: solo expone cookies y CSRF.
-`helm` guarda flash en la sesión, pero no conoce `jot` ni el page object de
-Inertia. Cuando se retome Inertia, la opción es un módulo opcional
-`helm/inertia` (o un paquete aparte) que traduzca `takeFlash` a
-`page.flash`; el prop `auth` corresponde al paquete de auth, no a
-`helm`. No se implementa en esta revisión.
+`helm/inertia` traduce `takeFlash`, los errores de sesión y los flags de
+historial a los providers del adapter; el page object sigue sin conocer
+sesiones. El prop `auth` corresponde al paquete de auth, no a `helm`.
+
+`pulse/inertia` es la mitad wire de live props: subscribe/unsubscribe,
+envelopes `__inertia`, `toOthers` y canales public/private. `stratus` solo
+emite `liveProps`; `pulse/stratus` monta el socket y `drift` expone
+`pulseLive` como transporte de `@inertiajs/core`. Ni `stratus` importa pulse
+ni pulse importa la capa Inertia del kernel.

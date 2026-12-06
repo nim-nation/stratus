@@ -88,4 +88,78 @@ block writers:
   eqInt(p.flashes.len, 1, "writer flash")
   eqStr(p.matches[0].field, "id", "writer match")
 
+
+block deferredCombinations:
+  let p = page("Home")
+    .deferredMerge("feed", writer42, "slow", matchOn = "id")
+    .deferredPrepend("newest", writer42, matchOns = @["id", "at"])
+    .deferredDeepMerge("filters", writer42, "slow")
+    .deferredOnce("countries", writer42, "geo", key = "geo", fresh = true)
+  check(pfMerge in p.props[0].flags, "deferred merge flag")
+  eqStr(p.props[0].group, "slow", "deferred merge group")
+  eqStr(p.props[0].matchOns[0], "id", "deferred merge match")
+  check(pfPrepend in p.props[1].flags, "deferred prepend flag")
+  eqInt(p.props[1].matchOns.len, 2, "deferred prepend match list")
+  check(pfDeepMerge in p.props[2].flags, "deferred deep merge flag")
+  eqStr(p.props[2].group, "slow", "deferred deep group")
+  check(pfOnce in p.props[3].flags, "deferred once flag")
+  eqStr(p.props[3].group, "geo", "deferred once group")
+  eqStr(p.props[3].onceKey, "geo", "deferred once key")
+  check(p.props[3].fresh, "deferred once fresh")
+
+block mergeMatchList:
+  let p = page("Feed").merge("users", @[1], matchOns = @["id", "email"])
+  eqInt(p.props[0].matchOns.len, 2, "merge match list on prop")
+  eqInt(p.matches.len, 2, "merge match list on page")
+  eqStr(p.matches[1].field, "email", "second match field")
+
+block onceKeyFresh:
+  let p = page("Home").once("countries", @["AR"], key = "geo", fresh = true)
+  eqStr(p.props[0].onceKey, "geo", "once custom key")
+  check(p.props[0].fresh, "once fresh")
+  let q = page("Home").onceWriter("roles", writer42, 10, "role-key", true)
+  eqInt(q.props[0].expiresAt, 10, "once writer expiry")
+  eqStr(q.props[0].onceKey, "role-key", "once writer key")
+  check(q.props[0].fresh, "once writer fresh")
+
+block liveAndScroll:
+  let p = page("Chat")
+    .live("messages", @["hello"],
+      listeners = @[liveListener(livePublic("chat"), @["created"]),
+                    liveListener(livePrivate("inbox"), @["updated"])],
+      throttle = 250)
+    .scroll("users", %*{"data": @[1]}, scrollMeta("page", 2, 1, 3),
+      matchOn = "id")
+  eqInt(p.lives.len, 1, "one live entry")
+  eqStr(p.lives[0].name, "messages", "live entry name")
+  eqInt(p.lives[0].listeners.len, 2, "two live listeners")
+  check(p.lives[0].listeners[0].channel.kind == lcPublic, "public channel")
+  check(p.lives[0].listeners[1].channel.kind == lcPrivate, "private channel")
+  eqInt(p.lives[0].throttle, 250, "live throttle")
+
+  eqInt(p.scrolls.len, 1, "one scroll entry")
+  eqStr(p.scrolls[0].name, "users", "scroll entry name")
+  eqStr(p.scrolls[0].meta.pageName, "page", "scroll page name")
+  check(pfMerge in p.props[1].flags, "scroll merge flag")
+  eqStr(p.props[1].mergePath, "users.data", "scroll merge path")
+  eqStr(p.matches[0].field, "id", "scroll match")
+
+block cursorScrollMeta:
+  let m = scrollMetaS("cursor", "abc", "prev", "")
+  check(m.hasCurrent, "cursor current")
+  eqStr(m.currentPage.getStr(), "abc", "cursor value")
+  check(m.hasPrevious, "cursor previous")
+  eqStr(m.previousPage.getStr(), "prev", "cursor previous value")
+  check(not m.hasNext, "cursor next absent")
+
+block historyBuilders:
+  let p = page("Home")
+    .withClearHistory()
+    .withEncryptHistory(false)
+    .withPreserveFragment()
+    .withPreserveBigIntegers()
+  check(p.clearHistory, "clear history builder")
+  check(not p.encryptHistory, "encrypt history false")
+  check(p.preserveFragment, "preserve fragment builder")
+  check(p.preserveBigIntegers, "preserve big integers builder")
 finish()

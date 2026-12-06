@@ -66,8 +66,9 @@
   (`x.scope.bindLocal(kInertia, ia)`). Handlers call `x.respondPage(p)` and
   never receive the adapter; `respondPage(x, ia, p)` is the pure core. Do not
   put the adapter at module scope just so handlers can see it.
-- Add `inertiaMiddleware` first (outermost) so a `before` filter that answers
-  a page also sees the binding.
+- Add `inertiaMiddleware` early so a `before` filter that answers a page also
+  sees the binding. With helm, `withSessions` goes before it (outermost) so
+  the flash/error providers can read the session.
 - The HTML shell is a `RootTemplate` proc. The static-SSR template engine
   plugs in there; keep `RootContext` stable.
 - The toolchain must carry `std/json`'s `export nifcore` and public
@@ -102,7 +103,39 @@
 - `examples/inertia/demo.nim` is the shared route surface for `app` and
   `styled`. `hello` has its own minimal entry (`ui/src/views/hello.tsx`).
   Keep the routes and the UI links in sync.
-- Keep `docs/inertia.md` and `tests/test_inertia_*` in sync with the API.
+- Protocol parity that is easy to regress:
+  - Shared props are normal props on a partial reload: only the requested one
+    travels. `sharedAlways` is the opt-in exception. The page object always
+    carries the `sharedProps` name list.
+  - `always` survives both `only` and `except`, like AlwaysProp in the other
+    adapters.
+  - A once prop keeps its `onceProps` metadata when the client skips it; `key`
+    and `fresh` are supported, and an explicit partial request still returns
+    it.
+  - Merge/once metadata is announced for deferred/optional props excluded
+    from a full load. `X-Inertia-Reset` suppresses merge metadata;
+    `X-Inertia-Infinite-Scroll-Merge-Intent: prepend` moves a merge to
+    `prependProps`.
+  - `always` is not the only always-included prop: `errors` is written on
+    every response, including partials.
+  - `X-Inertia-Error-Bag` nests the default bag under the requested name.
+  - The middleware normalizes redirects: 301/302 after PUT/PATCH/DELETE/QUERY
+    becomes 303, an external Location becomes 409 + `X-Inertia-Location`, a
+    fragment Location becomes 409 + `X-Inertia-Redirect`, and an empty 200
+    redirects back to the referer.
+  - The stale-version response carries `X-Inertia-Version`.
+  - Page history flags: `clearHistory`, `encryptHistory`, `preserveFragment`,
+    `preserveBigIntegers`. Big integers are emitted as `{"$bigint":"..."}`.
+  - Dot-notation props are nested before serialization; partial filters and
+    metadata paths use the same dot paths.
+  - `scrollProps` and `liveProps` are page metadata. The server builds them
+    without importing pulse; `pulse/inertia` publishes envelopes and
+    `pulse/stratus` owns the socket.
+  - Sessions enter through the `flashProvider`, `errorsProvider` and
+    `historyProvider` seams. `helm/inertia` fills them; the kernel never
+    imports helm.
+- Keep `docs/inertia.md`, `docs/inertia-error-handling.md`,
+  `examples/inertia/*` and `tests/test_inertia_*` in sync with the API.
 - Examples may import `loam` from `../loam/src` and read a per-example `.env`.
   The kernel must not: `loam` is not in `stratus.nimble`, and
   `check_kernel_independence.sh` keeps the kernel clean.

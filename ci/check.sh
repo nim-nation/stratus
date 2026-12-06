@@ -8,4 +8,5 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 "$root/run-tests.sh"
 "$root/tests/integration.sh"
 "$root/tests/inertia_integration.sh"
+"$root/tests/inertia_extras_integration.sh"
 "$root/tests/http_features_integration.sh"

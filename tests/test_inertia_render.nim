@@ -100,4 +100,13 @@ block boundAdapter:
   check(x.pending.data.contains("\"version\":\"v2\""), "bound adapter version")
   check(x.pending.data.contains("<title>Bound</title>"), "bound adapter title")
 
+
+block nonce:
+  let iaNonce = inertia(version = "v1", nonce = "abc123")
+  let x = drive(iaNonce, page("Home"), @[])
+  check(x.pending.data.contains("nonce=\"abc123\""), "shell nonce")
+  check(x.pending.data.contains("data-page=\"app\" type=\"application/json\" nonce=\"abc123\""),
+        "page script nonce")
+  check(x.pending.data.contains("src=\"/src/views/app.tsx\" nonce=\"abc123\""),
+        "entry nonce")
 finish()

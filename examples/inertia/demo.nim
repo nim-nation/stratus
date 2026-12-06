@@ -86,6 +86,37 @@ proc usersShow*(x: Exchange) {.passive.} =
   else:
     x.respondPage(page("Users/Show").put("user", user))
 
+proc labsStats(b: JsonBuilder) =
+  b.put(%*{"score": 42})
+
+proc labsPage*(x: Exchange) {.passive.} =
+  ## Exercises the client helpers: optional (WhenVisible), deferred
+  ## (Deferred), useProp, usePoll, useHttp and Form.
+  x.respondPage(page("Labs")
+    .put("message", "Labs page")
+    .optional("lazy", "Loaded only when visible")
+    .deferred("stats", labsStats)
+    .withTitle("Labs"))
+
+proc labsSubmit*(x: Exchange) {.passive.} =
+  x.respond(redirect("/labs?sent=1"))
+
+proc labsApi*(x: Exchange) {.passive.} =
+  x.respond(stratus.json("{\"ok\":true,\"received\":true}"))
+
+proc feedIndex*(x: Exchange) {.passive.} =
+  ## Infinite scroll: `posts` is a wrapper object, so the merge path is
+  ## `posts.data`; the scroll metadata drives the client's next page.
+  var current = x.get(Query[int](name: "page"))
+  if current < 1:
+    current = 1
+  let previous = if current > 1: current - 1 else: -1
+  let next = if current < 5: current + 1 else: -1
+  x.respondPage(page("Feed")
+    .scroll("posts", %*{"data": feedPage(current)},
+      scrollMeta("page", current, previous, next), matchOn = "id")
+    .withTitle("Feed"))
+
 proc subscribeForm*(x: Exchange) {.passive.} =
   x.respondPage(page("Subscribe").put("plans", @["Free", "Pro"]))
 
@@ -121,6 +152,11 @@ proc demoRoutes*(home: Handler): Router =
     .get("/", home)
     .get("/users", usersIndex)
     .get("/users/:id", usersShow)
+    .get("/feed", feedIndex)
+    .get("/labs", labsPage)
+    .post("/labs/submit", labsSubmit)
+    .get("/labs/api", labsApi)
+    .post("/labs/api", labsApi)
     .get("/subscribe", subscribeForm)
     .post("/subscribe", subscribe)
     .get("/admin", demoDenied)

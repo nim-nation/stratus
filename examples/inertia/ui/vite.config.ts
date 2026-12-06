@@ -19,6 +19,13 @@ export default defineConfig({
     // Point the dev client at whichever Nimony example is running:
     //   STRATUS_TARGET=http://localhost:18080 pnpm dev
     proxy: {
+      // Only the live socket upgrades. A general ws:true would also send
+      // Vite's own HMR socket to the app server.
+      '/live': {
+        target: process.env.STRATUS_TARGET ?? 'http://localhost:8080',
+        changeOrigin: true,
+        ws: true,
+      },
       '^/(?!src|@|node_modules|\\.vite)': {
         target: process.env.STRATUS_TARGET ?? 'http://localhost:8080',
         changeOrigin: true,

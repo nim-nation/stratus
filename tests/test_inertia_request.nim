@@ -76,4 +76,27 @@ block location:
   eqInt(r.status, 409, "location status")
   eqStr(r.headers.get("X-Inertia-Location"), "/login", "location header")
 
+
+block presenceIsTheSignal:
+  ## The official adapters treat the header's presence as the signal, not
+  ## the word "true".
+  let v = newExchange(req(@[("X-Inertia", "1")]), resolver(g), tags)
+  eqBool(isInertia(v), true, "x-inertia 1 is a visit")
+  let e = newExchange(req(@[("X-Inertia", "")]), resolver(g), tags)
+  eqBool(isInertia(e), true, "empty x-inertia is a visit")
+  let n = newExchange(req(@[]), resolver(g), tags)
+  eqBool(isInertia(n), false, "missing x-inertia is not a visit")
+
+block extraHeaders:
+  let x = newExchange(req(@[
+    ("X-Inertia", "true"),
+    ("Purpose", "prefetch"),
+    ("X-Inertia-Error-Bag", "login"),
+    ("X-Inertia-Infinite-Scroll-Merge-Intent", "prepend")
+  ]), resolver(g), tags)
+  let info = requestInfo(x)
+  eqBool(info.prefetch, true, "prefetch header")
+  eqStr(info.errorBag, "login", "error bag header")
+  eqStr(info.scrollIntent, "prepend", "scroll intent header")
+  eqBool(isPrefetch(x), true, "isPrefetch helper")
 finish()

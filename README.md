@@ -13,7 +13,7 @@ con una frontera interna; el DI vive en **`vessel`**, el paquete standalone.
 |---|---|---|
 | `vessel` | ✅ M0 | DI standalone: `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `LocalKey[T]` para contexto por request, `child`, `override`, `seal()` con ciclos y claves faltantes |
 | `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream; upgrade reservado), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, middleware around/`onResponse` por subárbol y por ruta, request ids v7 (`requestIdMiddleware`) |
-| `stratus/http/inertia` | ✅ M4 | Servidor Inertia v3: página inicial, `X-Inertia`, 409 de versión, 303, partial reloads, errores/flash, deferred, merge/prepend/deepMerge, once y páginas de error (`Error` con el status real) |
+| `stratus/http/inertia` | ✅ M4 | Servidor Inertia v3: página inicial, `X-Inertia`, 409 de versión, redirects normalizados, partial reloads, shared/once/deferred/merge, scroll y live metadata, historial y páginas de error (`Error` con el status real) |
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | H1/H2 ya no bloquean; H5 sigue bloqueando el azúcar de aridad. La composición HTTP vive en `stratus/http` |
 
@@ -45,7 +45,7 @@ stratus/
           check_kernel_independence.sh, check_examples.sh, check.sh
   examples/hello/main.nim
   examples/http-features/main.nim
-  examples/inertia/{hello,styled,app}/
+  examples/inertia/{hello,styled,app,live,session}/
   examples/inertia/ui/             # Solid 2 + drift
   docs/backend-design.md
   docs/composition.md
@@ -318,9 +318,12 @@ Un `Fault` bajo el middleware se renderiza como el componente `Error` con el
 status real (404/403/500), así que el cliente no abre su modal de diagnóstico;
 un 500 oculta el detalle. `inertiaFaults(ia)` es el renderer, se arma una vez
 al sellar y no pisa un `.render(...)` explícito de un subárbol API
-(`rendererSet`). Los ejemplos están en `examples/inertia/{hello,styled,app}`
-y la UI (Solid 2 + drift) en `examples/inertia/ui`; la guía de errores es
-[docs/inertia-error-handling.md](docs/inertia-error-handling.md).
+(`rendererSet`). Los ejemplos están en
+`examples/inertia/{hello,styled,app,live,session}` y la UI (Solid 2 + drift)
+en `examples/inertia/ui`; la guía de errores es
+[docs/inertia-error-handling.md](docs/inertia-error-handling.md). Live props
+usa `pulse` y sesiones usa `helm`; la guía completa sigue en
+[docs/inertia.md](docs/inertia.md).
 
 ## La costura
 
@@ -365,6 +368,7 @@ cd stratus
 ./ci/check.sh              # nif-closure + pureza + independencia + unit + integración
 ./tests/integration.sh     # compila el ejemplo, levanta el server, curl
 ./tests/inertia_integration.sh
+./tests/inertia_extras_integration.sh
 ./tests/http_features_integration.sh
 ```
 

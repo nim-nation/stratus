@@ -326,7 +326,8 @@ Browser acceptance:
 
 ## Next steps
 
-1. `requestId` on `Exchange`, sanitized and echoed in `emit`.
+1. ~~`requestId` on `Exchange`, sanitized and echoed in `emit`.~~ Done:
+   `requestIdMiddleware` and `requestId(x)` live in `stratus/http/requestid`.
 2. Structured 500 logging in `answer`/`serveConn`, with the toolchain
    limitation reported honestly (`trace: "unavailable: C backend"`).
 3. A `debug` flag on the adapter or the server, default false, for verbose

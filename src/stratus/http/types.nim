@@ -60,6 +60,19 @@ proc setHeader*(r: var Response; name, value: string) =
   ## Same, for the response's header block.
   r.headers.setHeader(name, value)
 
+proc removeHeader*(h: var Headers; name: string) =
+  ## Drop the first header with this name. Used when a redirect becomes a
+  ## protocol response and the original Location must not travel twice.
+  var i = 0
+  while i < h.len:
+    if cmpIgnoreCase(h[i].name, name) == 0:
+      h.delete(i)
+      return
+    inc i
+
+proc removeHeader*(r: var Response; name: string) =
+  r.headers.removeHeader(name)
+
 # -------------------------------------------------------------- response --
 
 type

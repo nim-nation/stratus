@@ -15,6 +15,7 @@ import std/[strutils]
 import vessel
 import ../exchange
 import jot
+import ./props
 
 type
   RootContext* = object
@@ -24,6 +25,7 @@ type
     title*: string
     url*: string
     pageJson*: string
+    nonce*: string
 
   RootRenderer* = proc (ctx: RootContext): string {.closure.}
 
@@ -32,10 +34,23 @@ type
 
   SharedWriter* = proc (x: Exchange; b: JsonBuilder) {.closure.}
 
+  FlashProvider* = proc (x: Exchange; b: JsonBuilder) {.closure.}
+    ## Writes session flash into page.flash. The provider owns consuming it.
+
+  ErrorsProvider* = proc (x: Exchange): seq[ErrorEntry] {.closure.}
+    ## Adds session validation errors to props.errors.
+
+  HistoryProvider* = proc (x: Exchange; p: Page) {.closure.}
+    ## Sets clearHistory/encryptHistory/preserveFragment per request.
+
   SharedProp* = object
     ## A prop every page carries, evaluated per request.
     name*: string
     write*: SharedWriter
+    always*: bool
+      ## Shared props are normal props on partial reloads: they travel only
+      ## when asked for. `sharedAlways` is the exception (auth flags, app
+      ## name) that must survive only/except.
 
   Inertia* = ref object
     ## The adapter: version handshake, shell, title and shared props.
@@ -43,11 +58,20 @@ type
     title*: string
     id*: string
     entry*: string
+    nonce*: string
     root*: RootTemplate
     shared*: seq[SharedProp]
     errorComponent*: string
       ## The component a fault renders as a page. Empty disables the bridge
       ## and leaves the subtree's FaultRenderer in charge.
+    encryptHistory*: bool
+      ## Default for every page; a page can still set its own flag.
+    preserveBigIntegers*: bool
+      ## Serialize integers outside JavaScript's safe range as `$bigint`
+      ## objects and announce it in the page object.
+    flashProvider*: FlashProvider
+    errorsProvider*: ErrorsProvider
+    historyProvider*: HistoryProvider
 
 ## The request-scoped binding the middleware writes and respondPage reads.
 ## Exported so tests can bind an adapter without mounting the middleware.
@@ -84,6 +108,9 @@ proc defaultRoot*(): RootTemplate =
   ## A minimal shell: the page script, the mount point and the entry module.
   ## No styling on purpose; the app owns its look.
   result = rootTemplate(proc (ctx: RootContext): string {.closure.} =
+    let nonceAttr =
+      if ctx.nonce.len > 0: " nonce=\"" & escapeHtml(ctx.nonce) & "\""
+      else: ""
     result = "<!doctype html>\n" &
       "<html lang=\"en\">\n" &
       "<head>\n" &
@@ -93,19 +120,32 @@ proc defaultRoot*(): RootTemplate =
       "</head>\n" &
       "<body>\n" &
       "  <script data-page=\"" & escapeHtml(ctx.id) &
-        "\" type=\"application/json\">" & ctx.pageJson & "</script>\n" &
+        "\" type=\"application/json\"" & nonceAttr & ">" & ctx.pageJson &
+        "</script>\n" &
       "  <div id=\"" & escapeHtml(ctx.id) & "\"></div>\n" &
       "  <script type=\"module\" src=\"" & escapeHtml(ctx.entry) &
-        "\"></script>\n" &
+        "\"" & nonceAttr & "></script>\n" &
       "</body>\n" &
       "</html>\n")
+
+proc noFlash(x: Exchange; b: JsonBuilder) {.closure.} =
+  discard
+
+proc noErrors(x: Exchange): seq[ErrorEntry] {.closure.} =
+  result = @[]
+
+proc noHistory(x: Exchange; p: Page) {.closure.} =
+  discard
 
 # ---------------------------------------------------------------- acceptor --
 
 proc inertia*(version = ""; title = ""; id = "app";
               entry = "/src/views/app.tsx";
               shared: seq[SharedProp] = @[];
-              errorComponent = "Error"): Inertia =
+              errorComponent = "Error";
+              nonce = "";
+              encryptHistory = false;
+              preserveBigIntegers = false): Inertia =
   ## Build the adapter.
   ## - version: the asset version the client echoes in X-Inertia-Version.
   ##   Empty disables the 409 handshake (fine for tests, not for assets).
@@ -115,10 +155,16 @@ proc inertia*(version = ""; title = ""; id = "app";
   ## - shared: props every page carries (auth, app name, ...).
   ## - errorComponent: the component a fault renders as. Empty disables the
   ##   Inertia error-page bridge and leaves the subtree renderer in charge.
+  ## - nonce: CSP nonce for the page script and the entry module.
+  ## - encryptHistory/preserveBigIntegers: page defaults.
   ## The default shell is defaultRoot(); replace it with withRoot().
   result = Inertia(version: version, title: title, id: id, entry: entry,
-                   root: defaultRoot(), shared: shared,
-                   errorComponent: errorComponent)
+                   nonce: nonce, root: defaultRoot(), shared: shared,
+                   errorComponent: errorComponent,
+                   encryptHistory: encryptHistory,
+                   preserveBigIntegers: preserveBigIntegers,
+                   flashProvider: noFlash, errorsProvider: noErrors,
+                   historyProvider: noHistory)
 
 proc withRoot*(ia: Inertia; root: RootTemplate): Inertia =
   ## Swap the HTML shell, the same way Router swaps a FaultRenderer. The
@@ -141,7 +187,13 @@ proc withErrorPage*(ia: Inertia; component: string): Inertia =
 proc shared*(name: string; write: SharedWriter): SharedProp =
   ## A shared prop computed per request: the writer sees the exchange, so
   ## auth and feature flags live here and page props stay page-specific.
-  result = SharedProp(name: name, write: write)
+  result = SharedProp(name: name, write: write, always: false)
+
+proc sharedAlways*(name: string; write: SharedWriter): SharedProp =
+  ## A shared prop that is also included on partial reloads. Use it for
+  ## data the client must have on every response (feature flags, the app
+  ## name) instead of duplicating it as a page prop.
+  result = SharedProp(name: name, write: write, always: true)
 
 template sharedValue*(name: string; value: untyped): SharedProp =
   ## A constant shared prop, captured once at seal. Use shared() when the
@@ -150,4 +202,14 @@ template sharedValue*(name: string; value: untyped): SharedProp =
     let v = value
     SharedProp(name: name,
       write: proc (x: Exchange; b: JsonBuilder) {.closure.} =
-        b.put(v))
+        b.put(v),
+      always: false)
+
+template sharedAlwaysValue*(name: string; value: untyped): SharedProp =
+  ## A constant shared prop that survives partial reloads.
+  block:
+    let v = value
+    SharedProp(name: name,
+      write: proc (x: Exchange; b: JsonBuilder) {.closure.} =
+        b.put(v),
+      always: true)

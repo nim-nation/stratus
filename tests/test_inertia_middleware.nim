@@ -20,30 +20,48 @@ proc home(x: Exchange) {.passive.} =
 proc plain(x: Exchange) {.passive.} =
   x.respond(text("plain"))
 
+proc redirect302(x: Exchange) {.passive.} =
+  x.respond(redirect("/home", 302))
+
+proc external(x: Exchange) {.passive.} =
+  x.respond(redirect("https://example.com/login"))
+
+proc fragment(x: Exchange) {.passive.} =
+  x.respond(redirect("/home#section"))
+
+proc blank(x: Exchange) {.passive.} =
+  x.respond(empty(200))
+
 # App-wide middleware, not a mount at "/": an unmatched path runs the owning
 # subtree's fallback, and the app root is the subtree that owns everything.
 let app = stratus(g)
   .around(inertiaMiddleware(ia))
   .mount("/", routes()
     .get("/home", home)
-    .get("/plain", plain))
+    .get("/plain", plain)
+    .put("/redirect302", redirect302)
+    .get("/external", external)
+    .get("/fragment", fragment)
+    .get("/blank", blank))
 
 let sealed =
   case app.seal()
   of Ok(s): s
   of Err(e): raiseAssert("seal failed: " & $e)
 
-proc mkReq(headers: seq[(string, string)]; path, query: string): Request =
+proc mkReq(headers: seq[(string, string)]; path, query: string;
+           meth = "GET"): Request =
   var hs = newSeq[Header]()
   var i = 0
   while i < headers.len:
     hs.add Header(name: headers[i][0], value: headers[i][1])
     inc i
-  result = Request(meth: "GET", methodTag: TagId(0'u32), path: path,
+  result = Request(meth: meth, methodTag: TagId(0'u32), path: path,
                    query: query, headers: hs, body: "", peer: "")
 
-proc drive(headers: seq[(string, string)]; path, query = ""): Exchange =
-  let x = newExchange(mkReq(headers, path, query), resolver(g).child(), tags)
+proc drive(headers: seq[(string, string)]; path, query = "";
+           meth = "GET"): Exchange =
+  let x = newExchange(mkReq(headers, path, query, meth), resolver(g).child(), tags)
   sealed.dispatch(x)
   result = x
 
@@ -95,4 +113,44 @@ block errorComponent:
   let custom = inertia(title = "App").withErrorPage("Boom")
   eqStr(custom.errorComponent, "Boom", "error component replaced")
 
+
+block putRedirectBecomes303:
+  let x = drive(@[("X-Inertia", "true"), ("X-Inertia-Version", "v1")],
+                "/redirect302", "", "PUT")
+  eqInt(x.pending.status, 303, "302 after PUT becomes 303")
+  eqStr(x.pending.headers.get("Location"), "/home", "redirect location kept")
+
+block externalRedirectBecomesLocation:
+  let x = drive(@[("X-Inertia", "true"), ("X-Inertia-Version", "v1")],
+                "/external")
+  eqInt(x.pending.status, 409, "external redirect is a location response")
+  eqStr(x.pending.headers.get("X-Inertia-Location"),
+        "https://example.com/login", "external location header")
+  eqStr(x.pending.headers.get("Location"), "", "original Location removed")
+
+block fragmentRedirectBecomesInertiaRedirect:
+  let x = drive(@[("X-Inertia", "true"), ("X-Inertia-Version", "v1")],
+                "/fragment")
+  eqInt(x.pending.status, 409, "fragment redirect is a 409")
+  eqStr(x.pending.headers.get("X-Inertia-Redirect"), "/home#section",
+        "fragment redirect header")
+  eqStr(x.pending.headers.get("Location"), "", "fragment Location removed")
+
+block prefetchKeepsFragmentRedirect:
+  let x = drive(@[("X-Inertia", "true"), ("X-Inertia-Version", "v1"),
+                  ("Purpose", "prefetch")], "/fragment")
+  eqInt(x.pending.status, 303, "prefetch keeps the redirect")
+  eqStr(x.pending.headers.get("Location"), "/home#section",
+        "prefetch keeps the fragment")
+
+block emptyResponseRedirectsBack:
+  let x = drive(@[("X-Inertia", "true"), ("X-Inertia-Version", "v1"),
+                  ("Referer", "http://localhost/home?tab=1")], "/blank")
+  eqInt(x.pending.status, 303, "empty 200 becomes 303")
+  eqStr(x.pending.headers.get("Location"), "/home?tab=1", "referer path")
+
+block staleVersionHeader:
+  let x = drive(@[("X-Inertia", "true"), ("X-Inertia-Version", "v0")], "/home")
+  eqStr(x.pending.headers.get("X-Inertia-Version"), "v1",
+        "stale response carries the current version")
 finish()
