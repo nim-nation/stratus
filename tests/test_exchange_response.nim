@@ -46,6 +46,14 @@ let w = newExchange(mkReq(), r, tags)
 w.respond(Dto(id: 3))
 check(w.pending.data.contains("\"id\":3"), "generic respond")
 
+# Headers staged before respond survive: a cookie set before the
+# terminal response must reach the client.
+let u = newExchange(mkReq(), r, tags)
+u.pending.headers.add("Set-Cookie", "sid=abc; Path=/")
+u.respond(text("ok"))
+eqStr(u.pending.headers.get("set-cookie"), "sid=abc; Path=/", "pending header survives respond")
+eqStr(u.pending.data, "ok", "respond body kept")
+
 # A custom renderer replaces the default.
 let v = newExchange(mkReq(), r, tags)
 v.renderer = faultText()

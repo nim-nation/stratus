@@ -27,9 +27,12 @@ h.add("Content-Type", "text/plain")
 h.setHeader("X-Trace", "abc")     # reemplaza si existe, si no agrega
 h.get("content-type")             # "text/plain"; case-insensitive
 h.has("x-trace")                  # true
+h.getAll("Set-Cookie")            # todas las coincidencias, en orden
 ```
 
-- `get`/`has` son case-insensitive y devuelven la **primera** coincidencia.
+- `get` es case-insensitive y devuelve la **primera** coincidencia; `has`
+  indica presencia (aunque el valor sea vacío). `getAll` devuelve todas;
+  `Set-Cookie` y `Cookie` pueden repetirse.
 - `setHeader` reemplaza la primera coincidencia; si no hay, agrega.
 - `add` siempre agrega, incluso si el nombre ya existe.
 - En una `Response`, `setHeader` es el mismo reemplazo; `withHeader` **agrega**
@@ -59,6 +62,10 @@ text("ok").withHeader("X-Demo", "1")        # agrega un header
 
 `Response` es move-only por el `Reader`. Un post-procesador recibe
 `var Response`; no la copies.
+
+`respond` conserva las cabeceras que ya estaban en `x.pending`. Por eso un
+`setCookie` (de `anchor`) antes de `x.respond(...)` no se pierde. El body
+pendiente sí se reemplaza.
 
 ## Fault y FaultRenderer
 
@@ -161,6 +168,7 @@ let raw = x.queryParam("q")
 | Query tipado | `x.get(Query[int]/Query[string])` | `+` no se decodifica como espacio |
 | Query crudo | `x.queryParam("q")` | decodifica `%xx`, no `+` |
 | Header | `x.header("X")` | case-insensitive, primera coincidencia |
+| Headers múltiples | `x.headerAll("Cookie")` | `Cookie`/`Set-Cookie` pueden repetirse |
 | Body | `x.bodyText()` / `x.get(Body())` | el límite real es `Config.bodyLimit` |
 | Método | `x.methodName()` | materializa el string solo si hace falta |
 | ¿Respondido? | `x.isAnswered` | un middleware lo usa para no pisar |
@@ -171,7 +179,8 @@ por ruta requiere un extractor que devuelva `Result`, no un getter con
 efectos.
 
 `Request` es un valor para tests: `meth`, `methodTag`, `path`, `query`,
-`headers`, `body`, `peer`. `peer` todavía no lo llena `serve.nim`.
+`headers`, `body`, `peer`. `serve.nim` llena `peer` con la IP del
+cliente; detrás de un proxy hay que usar `X-Forwarded-For` como siempre.
 
 ### Testing sin socket
 
@@ -203,6 +212,8 @@ x.fail(forbidden("nope"))             # Fault -> renderer montado
   está respondido, la llamada se ignora.
 - Un handler debería terminar en **una** de estas; no respondas y después
   llames `fail`.
+- `respond` mergea las cabeceras de `pending`: `setCookie` antes de responder
+  es correcto.
 - `respondJson` usa `std/json`; si el tipo no tiene encoder, serializá con
   jot y usá `json(...)`.
 
@@ -304,3 +315,16 @@ run(sealed, cfg)
 - `delay` necesita un proc nombrado, void y no-raising; la costura
   `runStep` incluye `submit(x.resume)`.
 - Los panics (bounds check, assert) son fatales; no se convierten en 500.
+
+## Cookies y sesiones
+
+`stratus` no implementa cookies ni sesiones. Los paquetes hermanos son:
+
+- `anchor`: `cookies(x)`, `setCookie(x, ...)`, `deleteCookie`, firmado,
+  cifrado y CSRF double-submit.
+- `helm`: `withSessions(store, cfg)`, `sessionOf(x)`, TTL, rotación y
+  flash.
+- `breeze/session_store`: `sqliteSessionStore(db)` y
+  `migrateSessions(db)` sobre una `sessions.db` dedicada.
+
+El kernel solo aporta `Headers.getAll`, `x.headerAll` y `Request.peer`.

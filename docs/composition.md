@@ -3,6 +3,24 @@
 Esta es la guía de estilo del stack. El objetivo es que un handler se lea como
 una frase: datos que fluyen, un solo terminal HTTP.
 
+## Paquetes
+
+Dependencias (`A -> B` significa que A depende de B):
+
+```text
+stratus -> vessel + jot
+anchor  -> stratus + vessel
+helm    -> anchor + stratus + vessel
+breeze  -> vessel + stratus + siphon + tide + anchor + helm
+siphon  -> std
+tide    -> std/result
+```
+
+`stratus` define `Exchange`, `Response`, `Headers` y `Middleware`;
+`anchor` y `helm` los usan. La app los compone con `.around(...)`.
+`stratus` no importa `anchor` ni `helm`; `breeze` es el único que conoce
+`siphon` y el store de sesiones a la vez.
+
 ## Principio
 
 - **Datos value-first**: `q.findOne(User, db)`, `r.toFault()`.
@@ -101,6 +119,9 @@ func withServerTag(): Middleware =
 | `%*`/`JsonBuilder`/`JsonWriter` | `jot` |
 | `LocalKey`/`bindLocal`/`local` (contexto por request) | `vessel` |
 | `page`/`respondPage`/`inertia` | `stratus/http/inertia` |
+| `cookies(x)`/`setCookie`/CSRF | `anchor` |
+| `withSessions`/`sessionOf` | `helm` |
+| Store SQLite de sesiones | `breeze/session_store` |
 | `DbError`/`DbFailure -> Fault` | `breeze` |
 | `dep` | `breeze` |
 | `must`/`unwrap` | no va |
@@ -130,6 +151,16 @@ x.respondJson(u)
 
 ## Regla para nuevas helpers
 
-Si una helper necesita menos de dos de `vessel`, `stratus` y `siphon`, no va
-en Breeze. Si es composición genérica de `Result`, va en tide. Si es HTTP
-puro, va en stratus. Si es SQL, va en siphon.
+Breeze solo contiene glue que necesita al menos dos de `vessel`,
+`stratus`, `siphon`, `anchor` o `helm`. Si es composición genérica de
+`Result`, va en tide. Si es HTTP puro, va en stratus. Si es SQL, va en
+siphon.
+
+## Sesiones e Inertia (futura revisión)
+
+`anchor` no necesita un adapter de Inertia: solo expone cookies y CSRF.
+`helm` guarda flash en la sesión, pero no conoce `jot` ni el page object de
+Inertia. Cuando se retome Inertia, la opción es un módulo opcional
+`helm/inertia` (o un paquete aparte) que traduzca `takeFlash` a
+`page.flash`; el prop `auth` corresponde al paquete de auth, no a
+`helm`. No se implementa en esta revisión.

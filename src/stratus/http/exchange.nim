@@ -154,8 +154,17 @@ proc newExchange*(req: Request; scope: Resolver; tags: HttpTags;
 proc respond*(x: Exchange; r: sink Response) =
   ## First answer wins. The kernel never sends two responses; a handler that
   ## tries is ignored rather than allowed to corrupt the stream.
+  ##
+  ## Headers already staged on `pending` survive the answer: `setCookie`
+  ## before `respond` must not be lost. The pending body is replaced;
+  ## only its headers are merged.
   if x.answered: return
-  x.pending = r
+  var res = r
+  var i = 0
+  while i < x.pending.headers.len:
+    res.headers.add(x.pending.headers[i].name, x.pending.headers[i].value)
+    inc i
+  x.pending = res
   x.answered = true
 
 proc respond*[T: IntoResponse](x: Exchange; v: T) =
@@ -197,6 +206,11 @@ proc methodName*(x: Exchange): string =
 
 proc header*(x: Exchange; name: string): string =
   result = x.req.headers.get(name)
+
+proc headerAll*(x: Exchange; name: string): seq[string] =
+  ## Every value for `name`; used by cookies when a client sends more than
+  ## one `Cookie` header.
+  result = x.req.headers.getAll(name)
 
 proc pathParam*(x: Exchange; name: string): string =
   var i = 0

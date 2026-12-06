@@ -17,7 +17,7 @@ con una frontera interna; el DI vive en **`vessel`**, el paquete standalone.
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | H1/H2 ya no bloquean; H5 sigue bloqueando el azúcar de aridad. La composición HTTP vive en `stratus/http` |
 
-Tests: **516 checks unitarios** en 28 archivos + integración real con `curl`
+Tests: **526 checks unitarios** en 28 archivos + integración real con `curl`
 (router, features HTTP e Inertia). El DI tiene **69 checks** en `vessel/tests`.
 Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
 express, elysia y fastapi).
@@ -56,22 +56,42 @@ stratus/
 vessel/                            # paquete hermano: DI standalone
   src/vessel.nim
   tests/
+
+anchor/                            # paquete hermano: cookies
+helm/                              # paquete hermano: sesiones
 ```
 
 ## Ecosistema
 
+Dependencias (`A -> B` significa que A depende de B):
+
 ```
-vessel (DI)  -> stratus (HTTP + runtime)
-jot (JSON)  ----^
-siphon (SQL) ---------------^
-tide (Result) --------------^ (app/handlers)
-breeze (policy) -> vessel + stratus + siphon + tide
+stratus -> vessel + jot
+anchor  -> stratus + vessel
+helm    -> anchor + stratus + vessel
+siphon  -> std
+tide    -> std/result
+breeze  -> vessel + stratus + siphon + tide + anchor + helm
 ```
 
 `vessel` es una hoja sin HTTP. `jot` es una hoja de JSON sobre
-`std/json`. `stratus` depende de los dos. `siphon` sigue siendo una hoja.
-`tide` es una hoja de `std/result`. `breeze` es el único que conoce a los
-tres y usa tide para la composición de `Result`.
+`std/json`. `stratus` depende de los dos. `anchor` (cookies) y `helm`
+(sesiones) son paquetes aparte: dependen de `stratus`/vessel pero el kernel
+no los importa. `siphon` sigue siendo una hoja. `tide` es una hoja de
+`std/result`. `breeze` es el único que conoce a los tres y usa tide para la
+composición de `Result`; también aporta el store SQLite de sesiones.
+
+## Cookies y sesiones
+
+- `anchor`: cookies, firmado/cifrado y CSRF double-submit.
+- `helm`: sesiones server-side, `SessionStore`, `withSessions`,
+  `sessionOf`, TTL y rotación.
+- `breeze/session_store`: adapter SQLite para `helm` (`sessions.db`,
+  WAL, lock).
+- `stratus` solo aporta hooks: `Headers.getAll`, `x.headerAll`,
+  `Request.peer` y el merge de cabeceras de `pending` en `respond`.
+
+Ver `../anchor/README.md` y `../helm/README.md`.
 
 ## Requisitos
 
@@ -84,8 +104,9 @@ export PATH="$HOME/Development/projects/nimony-src/bin:$PATH"
 nimony --version   # 0.6.5
 ```
 
-Los paquetes `vessel` y `jot` viven en `../vessel` y `../jot`;
-`nimony.paths` los resuelve. Para correr los tests con otro toolchain usá
+Los paquetes `vessel` y `jot` viven en `../vessel` y `../jot`; `anchor`
+(cookies) y `helm` (sesiones) en `../anchor` y `../helm`. `nimony.paths` los
+resuelve. Para correr los tests con otro toolchain usá
 `NIMONY=/ruta/bin/nimony ./ci/check.sh`.
 
 ## Quick start

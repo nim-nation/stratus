@@ -1,4 +1,4 @@
-version       = "0.5.1"
+version       = "0.5.2"
 author        = "stratus"
 description   = "HTTP framework for Nimony: typed routers, values and runtime (DI via vessel, JSON via jot)"
 license       = "MIT"

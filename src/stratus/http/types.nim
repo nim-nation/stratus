@@ -28,7 +28,23 @@ proc get*(h: Headers; name: string): string =
   result = ""
 
 proc has*(h: Headers; name: string): bool =
-  result = h.get(name).len > 0
+  ## Whether the header is present, even when its value is empty.
+  var i = 0
+  while i < h.len:
+    if cmpIgnoreCase(h[i].name, name) == 0:
+      return true
+    inc i
+  result = false
+
+func getAll*(h: Headers; name: string): seq[string] =
+  ## Every value for `name`, in header order. A response may carry more than
+  ## one `Set-Cookie`; a request may carry more than one `Cookie`.
+  result = @[]
+  var i = 0
+  while i < h.len:
+    if cmpIgnoreCase(h[i].name, name) == 0:
+      result.add h[i].value
+    inc i
 
 proc setHeader*(h: var Headers; name, value: string) =
   ## Replace the first header with this name, or append it.

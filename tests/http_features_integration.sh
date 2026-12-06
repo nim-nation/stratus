@@ -28,6 +28,10 @@ body=$(curl -sS --max-time 3 "$base/health")
 [ "$body" = '{"ok":true}' ] || fail "health: $body"
 headers=$(curl -sS -D - -o /dev/null --max-time 3 "$base/health" | tr -d '\r')
 echo "$headers" | grep -qi '^x-server: http-features' || fail "app onResponse"
+
+peer=$(curl -sS --max-time 3 "$base/peer")
+[ -n "$peer" ] || fail "Request.peer is empty"
+[ "$peer" != "0.0.0.0" ] || fail "Request.peer is unset"
 echo "$headers" | grep -qi '^x-feature: on' || fail "app around"
 
 code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 "$base/empty")

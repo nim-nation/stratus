@@ -47,4 +47,13 @@ for f in types exchange router json middleware; do
   fi
 done
 
+# anchor and helm are siblings above the kernel. The kernel may expose the
+# hooks they use (Headers.getAll, Request.peer, pending-header merge) but it
+# must never import either package.
+if grep -rnE '^[[:space:]]*(import|export).*(anchor|helm)' "$root/src/stratus" >/dev/null 2>&1; then
+  echo "kernel-independence: FAIL (stratus imports anchor/helm)"
+  grep -rnE '^[[:space:]]*(import|export).*(anchor|helm)' "$root/src/stratus" | head -10
+  exit 1
+fi
+
 echo "kernel-independence: ok"

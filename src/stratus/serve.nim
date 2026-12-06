@@ -63,7 +63,7 @@ proc requestOf(c: var HttpConnection; tags: HttpTags; bodyLimit: int): Request {
   result.meth = ""          # materialised lazily by methodName()
   result.path = c.path
   result.query = c.query
-  result.peer = ""
+  result.peer = ip(c.peer)
 
   # Count first, then fill: one allocation instead of geometric seq growth.
   var n = 0

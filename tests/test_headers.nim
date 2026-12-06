@@ -25,4 +25,17 @@ h.setHeader("X-B", "4")
 eqInt(h.len, 4, "setHeader appends when absent")
 eqStr(h.get("x-b"), "4", "appended value")
 
+# getAll keeps every value, unlike get.
+h.add("Set-Cookie", "a=1")
+h.add("set-cookie", "b=2")
+let all = h.getAll("SET-COOKIE")
+eqInt(all.len, 2, "getAll counts duplicates")
+eqStr(all[0], "a=1", "getAll keeps order 1")
+eqStr(all[1], "b=2", "getAll keeps order 2")
+eqInt(h.getAll("missing").len, 0, "getAll empty when absent")
+
+# Presence is not the same as a non-empty value.
+h.add("X-Empty", "")
+eqBool(h.has("x-empty"), true, "has present with an empty value")
+
 finish()

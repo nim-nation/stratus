@@ -33,6 +33,18 @@ eqStr(x.header("X-Test"), "yes", "header exact")
 eqStr(x.header("missing"), "", "missing header")
 eqStr(x.bodyText(), "payload", "body")
 
+# Multiple values are visible through headerAll.
+let multi = newExchange(
+  Request(meth: "GET", methodTag: TagId(0'u32), path: "/", query: "",
+          headers: @[Header(name: "Cookie", value: "a=1"),
+                     Header(name: "cookie", value: "b=2")],
+          body: "", peer: ""),
+  resolver(g), tags)
+let cookies = multi.headerAll("Cookie")
+eqInt(cookies.len, 2, "headerAll counts cookie lines")
+eqStr(cookies[0], "a=1", "headerAll order 1")
+eqStr(cookies[1], "b=2", "headerAll order 2")
+
 let tagged = newExchange(
   Request(meth: "", methodTag: tag(mGet), path: "/", query: "",
           headers: newSeq[Header](), body: "", peer: ""),

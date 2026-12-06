@@ -26,6 +26,15 @@
 - `Body.limit` is reserved and not enforced; the effective limit is
   `Config.bodyLimit` in `stratus/serve`. Do not document it as working until a
   Result-returning extractor exists.
+- `Headers.getAll` / `x.headerAll` exist for repeated `Cookie` and
+  `Set-Cookie`. `get` still answers the first value.
+- `respond` merges headers already staged on `x.pending`; cookies set before
+  the terminal response survive. The pending body is replaced.
+- `serve.nim` populates `Request.peer` from the connection. Behind a proxy,
+  the app must read `X-Forwarded-For` explicitly.
+- `anchor` (cookies) and `helm` (sessions) are separate packages. The kernel
+  must never import them (checked by `check_kernel_independence.sh`);
+  `breeze/session_store` is the SQLite adapter.
 
 ## Inertia (stratus/http/inertia)
 
