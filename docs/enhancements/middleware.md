@@ -149,7 +149,8 @@ otros stacks está en [middleware-factories.md](middleware-factories.md).
 ### API
 
 - **`RouteDef.render`**: `Router` y `App` lo tienen; una ruta suelta no.
-- **Helpers**: `responseHeader`, `requestId`, `cors`, `timing`.
+- **Helpers**: `responseHeader`, `cors`, `timing`; `requestIdMiddleware` ya
+  está implementado en `stratus/http/requestid`.
 - Nombre de middleware en el manifest (tooling/tracing).
 
 ### Performance

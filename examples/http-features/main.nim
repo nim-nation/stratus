@@ -9,6 +9,7 @@
 ##   curl -i localhost:18084/redirect
 ##   curl -i localhost:18084/header
 ##   curl -i localhost:18084/peer
+##   curl -i localhost:18084/request-id
 ##   curl -i localhost:18084/api/users/7
 ##   curl -i localhost:18084/api/nope
 ##   curl -i localhost:18084/internal/health
@@ -109,10 +110,14 @@ proc guardedH(x: Exchange) {.passive.} =
 proc peerH(x: Exchange) {.passive.} =
   x.respond(text(x.req.peer))
 
+proc requestIdH(x: Exchange) {.passive.} =
+  x.respond(text(requestId(x)))
+
 proc boom(x: Exchange) {.passive.} =
   x.fail(internal("feature demo: this string stays in the log"))
 
 let app = stratus(newGraph())
+  .around(requestIdMiddleware())
   .around(withServerTag())
   .onResponse(serverHeader())
   .mount("/", routes()
@@ -120,6 +125,7 @@ let app = stratus(newGraph())
     .get("/empty", emptyH)
     .get("/header", headerH)
     .get("/peer", peerH)
+    .get("/request-id", requestIdH)
     .get("/redirect", redirectH)
     .get("/stream", streamH)
     .get("/resources/:id").around(withRouteTag()).handle(getResourceH)

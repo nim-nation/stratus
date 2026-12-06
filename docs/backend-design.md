@@ -354,7 +354,7 @@ proc getUser(x: Exchange) {.passive.} =
     of Err:   x.fail(NotFound(what: "user"))
 
 let app = stratus(g)
-  .around(requestId())
+  .around(requestIdMiddleware())
   .mount("/api", routes()
     .render(problemJson())
     .get("/users", listUsers)

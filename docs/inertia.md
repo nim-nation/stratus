@@ -415,15 +415,16 @@ de body limit, que sigue siendo `problem+json` aunque la visita sea Inertia.
   subárbol; sin el binding responde 500.
 - Un 413 (body demasiado grande) se responde antes del dispatch, así que sigue
   siendo `problem+json` aunque la visita sea Inertia.
-- Todavía no hay `requestId` ni logging estructurado del 500. La página oculta
-  el detalle, pero el operador aún no tiene una referencia para correlacionar.
+- `requestIdMiddleware` ya provee un id por request (header y scope). Lo que
+  todavía falta es logging estructurado del 500 para correlacionar ese id con
+  el error.
 - Nimony 0.6.5 no puede producir un stack trace en el backend C, y
   `std/stacktraces` solo camina amd64 en el backend nativo (esta máquina es
   arm64). Tampoco se pueden atrapar los panics (bounds check, assert): son
   fatales. Un 500 de la página cubre faults explícitos y `ErrorCode`
   atrapados, no cualquier defecto. El trace, si algún día existe, va al log,
   nunca a la página. Ver
-  [inertia-error-handling.md](inertia-error-handling.md#diagnostics-request-ids-logs-and-traces-not-implemented).
+  [inertia-error-handling.md](inertia-error-handling.md#diagnostics-request-ids-implemented-logs-and-traces-not-implemented).
 - Nimony 0.6.5: argumentos con nombre con `=`, `App` a nivel de módulo cuando
   el middleware captura, y las props con valor son templates por la
   resolución genérica.

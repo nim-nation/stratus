@@ -74,13 +74,13 @@ discard mws.len
 EOF
 
 cd "$root"
-if ! "$nimony" c -p:"$root/src" -p:"$root/../vessel/src" -p:"$root/../jot/src" "$tmp/pure.nim" >/dev/null 2>&1; then
+if ! "$nimony" c -p:"$root/src" -p:"$root/../vessel/src" -p:"$root/../jot/src" -p:"$root/../glyph/src" "$tmp/pure.nim" >/dev/null 2>&1; then
   echo "middleware-purity: FAIL (pure factory did not compile)"
   exit 1
 fi
 
 for bad in impure_value impure_func impure_passive; do
-  if "$nimony" c -p:"$root/src" -p:"$root/../vessel/src" -p:"$root/../jot/src" "$tmp/$bad.nim" >/dev/null 2>&1; then
+  if "$nimony" c -p:"$root/src" -p:"$root/../vessel/src" -p:"$root/../jot/src" -p:"$root/../glyph/src" "$tmp/$bad.nim" >/dev/null 2>&1; then
     echo "middleware-purity: FAIL ($bad compiled)"
     exit 1
   fi

@@ -8,7 +8,8 @@ una frase: datos que fluyen, un solo terminal HTTP.
 Dependencias (`A -> B` significa que A depende de B):
 
 ```text
-stratus -> vessel + jot
+stratus -> vessel + jot + glyph
+glyph   -> std
 anchor  -> stratus + vessel
 helm    -> anchor + stratus + vessel
 breeze  -> vessel + stratus + siphon + tide + anchor + helm
@@ -79,6 +80,9 @@ inertia(version: "1")    # no: se parsea como construcción de objeto
   nuevo.
 - Por ruta: `routes().get("/x").around(mw).handle(h)`.
 - Por subárbol: `routes().around(mw).onResponse(f)`.
+- Request ids: `around(requestIdMiddleware())` (módulo
+  `stratus/http/requestid`). El handler lee `requestId(x)`; el header y el
+  binding son parte de la misma política.
 
 ```nim
 func withServerTag(): Middleware =
@@ -119,6 +123,7 @@ func withServerTag(): Middleware =
 | `%*`/`JsonBuilder`/`JsonWriter` | `jot` |
 | `LocalKey`/`bindLocal`/`local` (contexto por request) | `vessel` |
 | `page`/`respondPage`/`inertia` | `stratus/http/inertia` |
+| `requestIdMiddleware`/`requestId(x)` | `stratus/http/requestid` (usa `glyph`) |
 | `cookies(x)`/`setCookie`/CSRF | `anchor` |
 | `withSessions`/`sessionOf` | `helm` |
 | Store SQLite de sesiones | `breeze/session_store` |

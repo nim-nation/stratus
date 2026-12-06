@@ -1,6 +1,7 @@
 # stratus — agent notes
 
-- stratus is the HTTP kernel. It knows `vessel` but never SQL or `siphon`.
+- stratus is the HTTP kernel. It knows `vessel` and the `glyph` leaf (for
+  request ids) but never SQL or `siphon`.
 - HTTP effects are Exchange-first: `x.respond(...)`, `x.respondJson(...)`,
   `x.get(...)`. `x.resolve(k)` lives in Breeze but follows the same convention.
 - Data transformations are value-first: `q.findOne(User, db)`,
@@ -32,6 +33,11 @@
   the terminal response survive. The pending body is replaced.
 - `serve.nim` populates `Request.peer` from the connection. Behind a proxy,
   the app must read `X-Forwarded-For` explicitly.
+- Request ids live in `stratus/http/requestid` (`requestIdMiddleware`),
+  built on the leaf `glyph` (v7). It preserves a valid incoming UUID, binds
+  the id in the request scope (`requestId(x)`) and echoes the header on the
+  answered response, including 404s and rendered 500s. The generator is a
+  thread-local `V7Generator`; do not turn it into a shared mutable global.
 - `anchor` (cookies) and `helm` (sessions) are separate packages. The kernel
   must never import them (checked by `check_kernel_independence.sh`);
   `breeze/session_store` is the SQLite adapter.
@@ -85,9 +91,9 @@
   checks, asserts) are fatal and cannot become a 500 page. Never put a trace
   or `$e` in a 500 response: the Inertia page and the default
   `problemJson`/`faultText` renderers omit `detail` for `Internal`.
-  `detailOf(internal(...))` is for logs/tests only. Request IDs and structured
-  logging are still pending; see `docs/inertia-error-handling.md`
-  ("Diagnostics").
+  `detailOf(internal(...))` is for logs/tests only. Request ids are provided
+  by `requestIdMiddleware`; structured logging and trace plumbing are still
+  pending. See `docs/inertia-error-handling.md` ("Diagnostics").
 - `hello` resolves `"Error"` to a layout-less component
   (`ui/src/views/hello-error.tsx`) because `Layout` links to routes that
   minimal server does not mount. `app` and `styled` use

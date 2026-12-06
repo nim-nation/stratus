@@ -28,6 +28,25 @@ body=$(curl -sS --max-time 3 "$base/health")
 [ "$body" = '{"ok":true}' ] || fail "health: $body"
 headers=$(curl -sS -D - -o /dev/null --max-time 3 "$base/health" | tr -d '\r')
 echo "$headers" | grep -qi '^x-server: http-features' || fail "app onResponse"
+echo "$headers" | grep -Eqi '^x-request-id: [0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}' || fail "request id header"
+
+rid=$(curl -sS --max-time 3 "$base/request-id")
+echo "$rid" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' || fail "request id body: $rid"
+
+supplied=c232ab00-9414-11ec-b3c8-9f6bdeced846
+rid=$(curl -sS -H "X-Request-ID: $supplied" --max-time 3 "$base/request-id")
+[ "$rid" = "$supplied" ] || fail "request id preserved: $rid"
+rid_headers=$(curl -sS -D - -o /dev/null -H "X-Request-ID: C232AB00-9414-11EC-B3C8-9F6BDECED846" --max-time 3 "$base/request-id" | tr -d '\r')
+echo "$rid_headers" | grep -qi '^x-request-id: c232ab00-9414-11ec-b3c8-9f6bdeced846' || fail "request id normalised"
+
+rid=$(curl -sS -H "X-Request-ID: not-a-uuid" --max-time 3 "$base/request-id")
+echo "$rid" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' || fail "invalid incoming id replaced: $rid"
+
+rid_headers=$(curl -sS -D - -o /dev/null --max-time 3 "$base/nope" | tr -d '\r')
+echo "$rid_headers" | grep -Eqi '^x-request-id: [0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}' || fail "404 request id"
+
+rid_headers=$(curl -sS -D - -o /dev/null --max-time 3 "$base/api/boom" | tr -d '\r')
+echo "$rid_headers" | grep -Eqi '^x-request-id: [0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}' || fail "500 request id"
 
 peer=$(curl -sS --max-time 3 "$base/peer")
 [ -n "$peer" ] || fail "Request.peer is empty"

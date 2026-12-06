@@ -19,7 +19,7 @@ en [middleware-factories.md](middleware-factories.md).
 | **P0** | Una excepción cierra sin 500 | [observability.md](observability.md) | Guard defensivo hecho; Handler no puede raise |
 | **P1** | `RouteDef.render` | [router.md](router.md) | Pendiente |
 | **P1** | Límite por extractor (`Body.limit`) | [http-reference.md](../http-reference.md) | Pendiente; necesita API `Result` |
-| **P1** | Helpers de middleware (`requestId`, `responseHeader`, CORS, timing) | [middleware.md](middleware.md) | Pendiente |
+| **P1** | Helpers de middleware (`requestId`, `responseHeader`, CORS, timing) | [middleware.md](middleware.md) | `requestId` implementado; el resto pendiente |
 | **P2** | Logging por request desde workers | [observability.md](observability.md) | Pendiente |
 | **P3** | Re-perfilar y atacar headers/alloc | [parser-serializer.md](parser-serializer.md), [headers.md](headers.md) | Pendiente |
 | **P3** | Trie y `trimSlash` sin alloc | [router.md](router.md) | Hecho |
@@ -118,13 +118,13 @@ La fábrica es correcta pero verbosa. Agregar helpers puros:
 
 ```nim
 func responseHeader(name, value: string): ResponseFilter
-func requestId(prefix = "req-"): Middleware
+func requestIdMiddleware(): Middleware   # implementado en stratus/http/requestid
 func cors(allowOrigin = "*"): Middleware
 func timing(): Middleware
 ```
 
-`responseHeader` es casi trivial; `requestId` necesita un contador atómico o
-por scope; `cors` y `timing` son políticas de app, no kernel.
+`responseHeader` es casi trivial; `requestIdMiddleware` ya existe y usa un
+`V7Generator` thread-local; `cors` y `timing` son políticas de app, no kernel.
 
 ## P2 — Observabilidad
 

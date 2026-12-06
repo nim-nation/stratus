@@ -16,8 +16,9 @@ propia guía en [inertia.md](inertia.md).
   no mirando el estilo de la app.
 - El kernel no conoce Inertia, jot, SQL ni el cliente. `stratus/http` es el
   umbrella de la capa; los módulos `types`, `exchange`, `json`, `middleware`
-  y `router` son el kernel y compilan sin Inertia
-  (`ci/check_kernel_independence.sh`).
+  y `router` son el kernel y compilan sin Inertia ni `glyph`
+  (`ci/check_kernel_independence.sh`). El middleware de request ids es un
+  módulo de la capa (`stratus/http/requestid`) y sí usa `glyph`.
 
 ## Headers
 
@@ -172,6 +173,7 @@ let raw = x.queryParam("q")
 | Body | `x.bodyText()` / `x.get(Body())` | el límite real es `Config.bodyLimit` |
 | Método | `x.methodName()` | materializa el string solo si hace falta |
 | ¿Respondido? | `x.isAnswered` | un middleware lo usa para no pisar |
+| Request id | `requestId(x)` | vacío si `requestIdMiddleware` no está montado |
 
 `Body.limit` está reservado: hoy no se aplica. El servidor lee con
 `Config.bodyLimit` y responde 413 antes del dispatch. Implementar un límite
@@ -279,6 +281,37 @@ func withServerTag(tag: string): Middleware =
 
 Cuándo no: no marques la factory `.passive`, no hagas I/O en ella y no
 respondas desde un `onResponse`.
+
+### Request IDs
+
+```nim
+let app = stratus(g)
+  .around(requestIdMiddleware())        # X-Request-ID, preserve valid client ids
+  .mount("/", routes().get("/x", h))
+```
+
+- Genera un UUID v7 (`glyph`) por request. Dentro de un worker los ids son
+  estrictamente crecientes; el generador es un `threadvar`, no un global
+  compartido.
+- Si el header entrante existe y es un UUID canónico, lo reutiliza en
+  minúsculas; cualquier otro valor se reemplaza. No se refleja input
+  arbitrario.
+- Bindea el id en el scope: `requestId(x)` devuelve `""` si el middleware no
+  está montado.
+- Devuelve el mismo id en el header de la respuesta, también en un 404 y en
+  un 500 atrapado por `answer`. Un 413 que `serveConn` responde antes del
+  dispatch no lleva id.
+- `RequestIdConfig(header: "X-Trace", trustIncoming: false)` cambia el header
+  y obliga a generar siempre. El header por defecto es `X-Request-ID`. Con
+  `trustIncoming = true` (default) el cliente puede elegir el id; ponelo en
+  `false` si el header cruza una frontera no confiable.
+- No escribas `X-Request-ID` desde el handler: el middleware es el dueño del
+  header y del valor canónico.
+- Si el CSPRNG falla, el request sigue sin id; el middleware no inventa un
+  valor predecible.
+
+Cuándo no: no uses un UUID como token de sesión, CSRF o reset. No es un
+secreto; para eso van los bytes aleatorios de `anchor`/`helm`.
 
 ## Serve y Config
 

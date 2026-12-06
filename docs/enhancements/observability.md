@@ -75,21 +75,17 @@ escribir; el `try` cubre el dispatch, no el `emit` ya iniciado.
 
 ## Request ID y tracing
 
-`Exchange` no tiene un request id. Un middleware `around` puede generarlo y
-guardarlo en un header, pero hace falta un lugar canónico para leerlo:
+Implementado: `requestIdMiddleware` (`stratus/http/requestid`) genera un UUID
+v7 (`glyph`), reutiliza un `X-Request-ID` entrante válido, lo bindea en el
+scope y lo devuelve en la respuesta. El handler lo lee con `requestId(x)`;
+no hizo falta un campo nuevo en `Exchange`.
 
 ```nim
-func requestId(): Middleware
+let app = stratus(g).around(requestIdMiddleware())
 ```
 
-Opciones:
-
-- header de respuesta (`x-request-id`);
-- campo `requestId*: string` en `Exchange`;
-- ambos, con el campo como fuente de verdad.
-
-También falta un `trace`/`span` mínimo para correlacionar logs. No es
-necesario para M2; sí para producción.
+Un 413 anterior al dispatch no lleva id todavía. Lo que falta es el
+`trace`/`span` mínimo y el logging estructurado para correlacionar logs.
 
 ## Métricas
 

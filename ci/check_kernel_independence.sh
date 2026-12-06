@@ -45,7 +45,18 @@ for f in types exchange router json middleware; do
     echo "kernel-independence: FAIL (kernel module $f.nim imports inertia)"
     exit 1
   fi
+  if grep -nE '^[[:space:]]*(import|export).*glyph' "$root/src/stratus/http/$f.nim" >/dev/null 2>&1; then
+    echo "kernel-independence: FAIL (kernel module $f.nim imports glyph)"
+    exit 1
+  fi
 done
+
+# requestid is the only module allowed to reach the glyph leaf.
+if grep -rlE '^[[:space:]]*(import|export).*glyph' "$root/src/stratus" | grep -v '/requestid.nim$' >/dev/null 2>&1; then
+  echo "kernel-independence: FAIL (glyph is imported outside requestid)"
+  grep -rlE '^[[:space:]]*(import|export).*glyph' "$root/src/stratus" | grep -v '/requestid.nim$' | head -10
+  exit 1
+fi
 
 # anchor and helm are siblings above the kernel. The kernel may expose the
 # hooks they use (Headers.getAll, Request.peer, pending-header merge) but it

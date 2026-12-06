@@ -12,12 +12,12 @@ con una frontera interna; el DI vive en **`vessel`**, el paquete standalone.
 | Capa | Estado | Qué hay |
 |---|---|---|
 | `vessel` | ✅ M0 | DI standalone: `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `LocalKey[T]` para contexto por request, `child`, `override`, `seal()` con ciclos y claves faltantes |
-| `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream; upgrade reservado), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, middleware around/`onResponse` por subárbol y por ruta |
+| `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream; upgrade reservado), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `mount`, manifest, middleware around/`onResponse` por subárbol y por ruta, request ids v7 (`requestIdMiddleware`) |
 | `stratus/http/inertia` | ✅ M4 | Servidor Inertia v3: página inicial, `X-Inertia`, 409 de versión, 303, partial reloads, errores/flash, deferred, merge/prepend/deepMerge, once y páginas de error (`Error` con el status real) |
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | H1/H2 ya no bloquean; H5 sigue bloqueando el azúcar de aridad. La composición HTTP vive en `stratus/http` |
 
-Tests: **526 checks unitarios** en 28 archivos + integración real con `curl`
+Tests: **556 checks unitarios** en 29 archivos + integración real con `curl`
 (router, features HTTP e Inertia). El DI tiene **69 checks** en `vessel/tests`.
 Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
 express, elysia y fastapi).
@@ -28,7 +28,7 @@ Backlog priorizado en [docs/enhancements/roadmap.md](docs/enhancements/roadmap.m
 ```
 stratus/
   stratus.nimble                   # un solo paquete
-  nimony.paths                     # src + ../vessel/src + ../jot/src
+  nimony.paths                     # src + ../vessel/src + ../jot/src + ../glyph/src
   src/stratus.nim                  # umbrella: import stratus
   src/stratus/http.nim             # umbrella de la capa
   src/stratus/http/types.nim       # Headers, Response, Fault, IntoResponse
@@ -37,6 +37,7 @@ stratus/
   src/stratus/http/inertia.nim     # Inertia v3: umbrella
   src/stratus/http/inertia/        # request, props, config, page, middleware, faults
   src/stratus/http/router.nim      # Router, App, Sealed, dispatch
+  src/stratus/http/requestid.nim   # requestIdMiddleware: glyph v7 ids
   src/stratus/serve.nim            # adapter a std/httpserver + runtime
   tests/  test_*.nim, integration.sh, inertia_integration.sh,
           http_features_integration.sh
@@ -59,6 +60,7 @@ vessel/                            # paquete hermano: DI standalone
 
 anchor/                            # paquete hermano: cookies
 helm/                              # paquete hermano: sesiones
+glyph/                             # paquete hermano: UUID v4/v7
 ```
 
 ## Ecosistema
@@ -66,7 +68,7 @@ helm/                              # paquete hermano: sesiones
 Dependencias (`A -> B` significa que A depende de B):
 
 ```
-stratus -> vessel + jot
+stratus -> vessel + jot + glyph
 anchor  -> stratus + vessel
 helm    -> anchor + stratus + vessel
 siphon  -> std
@@ -75,7 +77,8 @@ breeze  -> vessel + stratus + siphon + tide + anchor + helm
 ```
 
 `vessel` es una hoja sin HTTP. `jot` es una hoja de JSON sobre
-`std/json`. `stratus` depende de los dos. `anchor` (cookies) y `helm`
+`std/json`. `glyph` es una hoja de UUIDs RFC 9562 (v4/v7); `stratus` la usa
+para los request ids. `stratus` depende de las tres. `anchor` (cookies) y `helm`
 (sesiones) son paquetes aparte: dependen de `stratus`/vessel pero el kernel
 no los importa. `siphon` sigue siendo una hoja. `tide` es una hoja de
 `std/result`. `breeze` es el único que conoce a los tres y usa tide para la
@@ -219,10 +222,11 @@ Formas de montaje:
 
 ```nim
 let app = stratus(g)
+  .around(requestIdMiddleware())        # Middleware: id por request
   .around(withServerTag())              # Middleware: envuelve toda la app
   .mount("/api", routes()
     .before(auth)                       # Handler: corre antes, puede cortar
-    .onResponse(addRequestId())         # ResponseFilter: post-proceso
+    .onResponse(addServerHeader())      # ResponseFilter: post-proceso
     .get("/users", listUsers)
     .get("/admin")
       .before(auth)                     # por ruta
@@ -240,6 +244,12 @@ recibe `FaultRenderer`.
 `var Response` (no se puede copiar: `bkStream` es move-only). El terminal
 de una ruta matcheada también pasa por los post-filtros, así que un 404 de
 handler se ve como cualquier respuesta.
+
+`requestIdMiddleware()` (en `stratus/http/requestid`) genera un UUID v7 por
+request, reutiliza el `X-Request-ID` entrante si es un UUID válido, lo
+normaliza, lo bindea en el scope y lo devuelve en la respuesta. El handler lo
+lee con `requestId(x)`. Un 404 y un 500 atrapado por `answer` también llevan
+id; un 413 anterior al dispatch no, porque todavía no hay `Exchange`.
 
 ### Resultados en el borde
 

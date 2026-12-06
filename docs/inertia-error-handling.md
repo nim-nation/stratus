@@ -1,9 +1,10 @@
 # Inertia error pages: server contract and design
 
-**Status:** error pages are implemented (`stratus/http/inertia`). Diagnostics
-(request IDs, structured 500 logging, trace plumbing) are designed here but
-not implemented yet. The toolchain findings in "What Nimony 0.6.5 can and
-cannot catch" are load-bearing: read them before changing the 500 path.
+**Status:** error pages are implemented (`stratus/http/inertia`). Request ids
+are implemented as `requestIdMiddleware` (`stratus/http/requestid`). Structured
+500 logging and trace plumbing are designed here but not implemented yet. The
+toolchain findings in "What Nimony 0.6.5 can and cannot catch" are load-bearing:
+read them before changing the 500 path.
 
 ## What a fault looks like now
 
@@ -247,14 +248,15 @@ bridge is not installed: a 413 is `problem+json` even on an Inertia visit.
 The same is true for failures before an `Exchange` exists. Covering those
 would require a root renderer at the serve layer; not part of this work.
 
-## Diagnostics: request IDs, logs, and traces (not implemented)
+## Diagnostics: request IDs (implemented), logs and traces (not implemented)
 
 The response is for the user; the context is for the operator.
 
 **Response**
 
 - `status` and a safe `message` (`"Internal Server Error"`, not `$e`).
-- `requestId` (opaque; also returned as `X-Request-Id`).
+- `requestId` (a glyph v7 UUID; also returned as `X-Request-ID` by
+  `requestIdMiddleware`).
 - `detail` only for statuses below 500, and never for `Internal`. This is
   already true of `problemJson`, `faultText` and the Inertia page.
 - No file paths, SQL, environment values, stack frames, or enum names.
@@ -270,13 +272,16 @@ The response is for the user; the context is for the operator.
 
 **Where it goes**
 
-- Generate or accept `X-Request-Id` in `serveConn`/`requestOf`, sanitize to
-  `[A-Za-z0-9._-]{8,64}` (log injection), store it on `Exchange`, and echo
-  it in `emit` (the single serialization choke point, so 404/500/413 all get
-  it).
+- `requestIdMiddleware` accepts an incoming `X-Request-ID` only when it parses
+  as a canonical UUID (canonicalised to lowercase); anything else is replaced
+  with a fresh glyph v7 id. It binds the value in the request scope and echoes
+  it on the answered response, so 404s and rendered 500s carry it. It runs
+  after dispatch has an `Exchange`; a 413 answered in `serveConn` before the
+  dispatch does not carry an id yet.
 - Log in `answer`'s catch or in `serveConn`. Do **not** use an `onResponse`
-  middleware: a raised error unwinds past `next(x)`, so post-processing
-  never sees the 500.
+  middleware for this: a raised error unwinds past `next(x)`, so
+  post-processing never sees the 500. `requestIdMiddleware` stages its header
+  on `x.pending` before `next` for exactly that reason.
 - Do **not** add a debug flag that puts the trace in the page. The trace is
   for the log, always; a local-only exception is too easy to enable by
   accident and would break the contract above.

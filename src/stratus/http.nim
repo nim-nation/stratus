@@ -8,6 +8,7 @@ import ./http/exchange
 import ./http/inertia as inertiaAdapter
 import ./http/json
 import ./http/middleware
+import ./http/requestid
 import ./http/router
 
 export types
@@ -15,4 +16,5 @@ export exchange
 export inertiaAdapter
 export json
 export middleware
+export requestid
 export router
