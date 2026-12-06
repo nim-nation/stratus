@@ -2,19 +2,24 @@
 ##
 ##   nimony c -o:bin/stratus-hello examples/hello/main.nim
 ##   ./bin/stratus-hello
+##
+## Optional: cp examples/hello/.env.example examples/hello/.env
 ##   curl -i localhost:8080/api/health
 ##   curl -i localhost:8080/api/nope
 ##
 ## Set STRATUS_PORT to listen elsewhere (the integration test uses 18080).
 ## Set STRATUS_BODY_LIMIT to lower/raise the 413 threshold (integration uses 16).
 
-import std/[syncio, envvars, strutils, logging]
+import std/[syncio, logging]
 import vessel
 import stratus/http
 import stratus/serve
+import ../common/env
 
 var logger = newConsoleLogger(fmtStr = verboseFmtStr)
 addHandler(logger)
+
+let configEnv = loadOrExit(@["examples/hello/.env"])
 
 func withServerTag(): Middleware =
   result = proc (next: Handler): Handler {.closure.} =
@@ -35,28 +40,8 @@ proc getUser(x: Exchange) {.passive.} =
   else:
     x.respond(json("{\"id\":" & $id & ",\"name\":\"user\"}"))
 
-proc portFromEnv(): uint16 =
-  let s = getEnv("STRATUS_PORT")
-  if s.len == 0:
-    result = 8080'u16
-  else:
-    try:
-      result = uint16(parseInt(s))
-    except:
-      result = 8080'u16
-
-proc bodyLimitFromEnv(): int =
-  let s = getEnv("STRATUS_BODY_LIMIT")
-  if s.len == 0:
-    result = 1024 * 1024
-  else:
-    try:
-      result = parseInt(s)
-    except:
-      result = 1024 * 1024
-
 proc main() {.passive, raises.} =
-  let port = portFromEnv()
+  let port = configEnv.getPort("STRATUS_PORT", 8080'u16).valueOrExit()
   info("running on port ", port)
   let g = newGraph()
   let app = stratus(g)
@@ -69,7 +54,7 @@ proc main() {.passive, raises.} =
         .get("/users/:id", getUser)
     )
   var cfg = defaultConfig(port)
-  cfg.bodyLimit = bodyLimitFromEnv()
+  cfg.bodyLimit = configEnv.getInt("STRATUS_BODY_LIMIT", 1024 * 1024).valueOrExit()
   run(app, cfg)
 
 try:

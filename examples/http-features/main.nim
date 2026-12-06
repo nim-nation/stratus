@@ -3,6 +3,8 @@
 ##   nimony c -o:bin/http-features examples/http-features/main.nim
 ##   ./bin/http-features
 ##
+## Optional: cp examples/http-features/.env.example examples/http-features/.env
+##
 ##   curl -i localhost:18084/health
 ##   curl -i localhost:18084/empty
 ##   curl -i localhost:18084/stream
@@ -22,12 +24,15 @@
 ## The startup log prints the sealed manifest. STRATUS_PORT changes the port;
 ## STRATUS_BODY_LIMIT changes the 413 threshold (default 4096 here).
 
-import std/[syncio, streamio, envvars, strutils, logging]
+import std/[syncio, streamio, logging]
 import std/paths as filepaths
 import stratus
+import ../common/env
 
 var logger = newConsoleLogger(fmtStr = verboseFmtStr)
 addHandler(logger)
+
+let configEnv = loadOrExit(@["examples/http-features/.env"])
 
 # A custom IntoResponse: the value knows its representation.
 type HealthDto = object
@@ -141,36 +146,17 @@ let app = stratus(newGraph())
     .render(faultText())
     .get("/health", health))
 
-proc portFromEnv(): uint16 =
-  let s = getEnv("STRATUS_PORT")
-  if s.len == 0:
-    result = 18084'u16
-  else:
-    try:
-      result = uint16(parseInt(s))
-    except:
-      result = 18084'u16
-
-proc bodyLimitFromEnv(): int =
-  let s = getEnv("STRATUS_BODY_LIMIT")
-  if s.len == 0:
-    result = 4096
-  else:
-    try:
-      result = parseInt(s)
-    except:
-      result = 4096
-
 proc main() {.passive, raises.} =
   let sealed = app.seal().need()
-  info("http-features on ", portFromEnv(), " with ", sealed.routeCount, " routes")
+  let port = configEnv.getPort("STRATUS_PORT", 18084'u16).valueOrExit()
+  info("http-features on ", port, " with ", sealed.routeCount, " routes")
   var man = sealed.manifest
   var i = 0
   while i < man.routes.len:
     info(man.routes[i].meth, " ", man.routes[i].path)
     inc i
-  var cfg = defaultConfig(portFromEnv())
-  cfg.bodyLimit = bodyLimitFromEnv()
+  var cfg = defaultConfig(port)
+  cfg.bodyLimit = configEnv.getInt("STRATUS_BODY_LIMIT", 4096).valueOrExit()
   cfg.poolSize = 2
   run(sealed, cfg)
 

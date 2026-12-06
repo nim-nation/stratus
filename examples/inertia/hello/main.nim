@@ -2,6 +2,8 @@
 ##
 ##   nimony c -o:bin/inertia-hello examples/inertia/hello/main.nim
 ##   ./bin/inertia-hello
+##
+## Optional: cp examples/inertia/hello/.env.example examples/inertia/hello/.env
 ##   curl -i localhost:18080/
 ##   curl -i -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:18080/
 ##
@@ -9,34 +11,21 @@
 ## entry (src/views/hello.tsx), not the full app shell. No navigation, no
 ## dead links: one handler, one page object, one page component.
 
-import std/[syncio, envvars, strutils, logging]
+import std/[syncio, logging]
 import stratus
 import jot
+import ../../common/env
 
 var logger = newConsoleLogger(fmtStr = verboseFmtStr)
 addHandler(logger)
+
+let configEnv = loadOrExit(@["examples/inertia/hello/.env"])
+let entry = configEnv.getString("STRATUS_INERTIA_ENTRY", "/src/views/hello.tsx").valueOrExit()
 
 proc home(x: Exchange) {.passive.} =
   let p = page("Hello")
     .put("message", "A single file, one page object, no templates.")
   x.respondPage(p)
-
-proc portFromEnv(): uint16 =
-  let s = getEnv("STRATUS_PORT")
-  if s.len == 0:
-    result = 18080'u16
-  else:
-    try:
-      result = uint16(parseInt(s))
-    except:
-      result = 18080'u16
-
-proc entryFromEnv(): string =
-  let s = getEnv("STRATUS_INERTIA_ENTRY")
-  if s.len == 0:
-    result = "/src/views/hello.tsx"
-  else:
-    result = s
 
 # The adapter lives in the middleware closure; the handler never sees it.
 # Built at module level: Nimony 0.6.5 mislowers a local App whose middleware
@@ -45,13 +34,13 @@ let app = stratus(newGraph())
   .around(inertiaMiddleware(inertia(
     version = "1",
     title = "Hello",
-    entry = entryFromEnv())))
+    entry = entry)))
   .mount("/", routes().get("/", home))
 
 proc main() {.passive, raises.} =
-  let port = portFromEnv()
+  let port = configEnv.getPort("STRATUS_PORT", 18080'u16).valueOrExit()
   info("inertia hello on ", port)
-  info("entry ", entryFromEnv())
+  info("entry ", entry)
   run(app, defaultConfig(port))
 
 try:

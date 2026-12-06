@@ -103,3 +103,6 @@
   `styled`. `hello` has its own minimal entry (`ui/src/views/hello.tsx`).
   Keep the routes and the UI links in sync.
 - Keep `docs/inertia.md` and `tests/test_inertia_*` in sync with the API.
+- Examples may import `loam` from `../loam/src` and read a per-example `.env`.
+  The kernel must not: `loam` is not in `stratus.nimble`, and
+  `check_kernel_independence.sh` keeps the kernel clean.

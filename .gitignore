@@ -12,3 +12,6 @@ benchmarks/go/server
 
 # Node
 node_modules/
+
+# local environment
+.env
