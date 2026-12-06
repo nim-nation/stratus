@@ -14,7 +14,7 @@
 import std/[syncio, logging]
 import stratus
 import jot
-import ../../common/env
+import loam/boot
 
 var logger = newConsoleLogger(fmtStr = verboseFmtStr)
 addHandler(logger)

@@ -1,7 +1,7 @@
 # stratus examples
 
 Todos los ejemplos corren desde la raíz del repo (`cd stratus`). Cada uno
-puede leer su propio `.env` opcional con `loam`; el kernel no importa `loam`
+puede leer su propio `.env` opcional con `loam/boot`; el kernel no importa `loam`
 ni lo requiere `stratus.nimble`.
 
 | Ejemplo | Puerto por defecto | `.env` |
@@ -17,7 +17,7 @@ Para probar el soporte de `.env`:
 ```sh
 cp examples/hello/.env.example examples/hello/.env
 # editá STRATUS_PORT / STRATUS_BODY_LIMIT si querés
-nimony c -o:bin/stratus-hello examples/hello/main.nim
+nimony c -p:../loam/src -o:bin/stratus-hello examples/hello/main.nim
 ./bin/stratus-hello
 ```
 
@@ -35,16 +35,22 @@ STRATUS_PORT=18090 ./bin/stratus-hello   # usa 18090, no el .env
 Los scripts de integración hacen exactamente eso para fijar puertos y límites
 sin depender de un archivo local.
 
-## Helper compartido
+## Boot compartido
 
-`examples/common/env.nim` tiene `loadOrExit` y `valueOrExit`. Es política de
-la app, no API de la librería: imprime `EnvError` seguro y corta el boot. El
-código de una app real puede tener sus propios helpers o usar `case`.
+Los ejemplos importan `loam/boot` para `loadOrExit` y `valueOrExit`. Es
+política de la app, no API de la librería: imprime `EnvError` seguro y corta
+el boot. El kernel no importa `loam`; por eso `nimony.paths` ya no lo incluye
+y los ejemplos lo agregan con `-p:../loam/src` (igual que `ci/check_examples.sh`).
 
 ```nim
+import loam/boot
+
 let configEnv = loadOrExit(@["examples/hello/.env"])
 let port = configEnv.getPort("STRATUS_PORT", 8080'u16).valueOrExit()
 ```
+
+Una app real puede usar `case` sobre el `Result` en vez de `valueOrExit`; en
+ese caso no necesita `loam/boot`, solo `import loam`.
 
 No leas `.env` por request ni desde un worker; `loadEnv` corre al arrancar,
 antes del pool.

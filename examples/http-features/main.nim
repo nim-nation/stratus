@@ -27,7 +27,7 @@
 import std/[syncio, streamio, logging]
 import std/paths as filepaths
 import stratus
-import ../common/env
+import loam/boot
 
 var logger = newConsoleLogger(fmtStr = verboseFmtStr)
 addHandler(logger)

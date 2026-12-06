@@ -10,7 +10,7 @@ cd "$root"
 
 bin="$root/nimcache/stratus-it-main"
 rm -f "$bin"
-"$nimony" c -o:"$bin" examples/hello/main.nim
+"$nimony" c -p:"$root/../loam/src" -o:"$bin" examples/hello/main.nim
 [ -x "$bin" ] || { echo "integration: FAIL (no binary)"; exit 1; }
 
 STRATUS_PORT=$port STRATUS_BODY_LIMIT=16 "$bin" > "${TMPDIR:-/tmp}/stratus-it.log" 2>&1 &

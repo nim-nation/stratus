@@ -67,4 +67,13 @@ if grep -rnE '^[[:space:]]*(import|export).*(anchor|helm)' "$root/src/stratus" >
   exit 1
 fi
 
+# loam is an example-only dependency. It is not in stratus.nimble and not on
+# nimony.paths, so the kernel cannot import it by accident; this check keeps
+# the rule explicit even when a developer adds -p:../loam/src by hand.
+if grep -rnE '^[[:space:]]*(import|export).*loam' "$root/src/stratus" >/dev/null 2>&1; then
+  echo "kernel-independence: FAIL (stratus imports loam)"
+  grep -rnE '^[[:space:]]*(import|export).*loam' "$root/src/stratus" | head -10
+  exit 1
+fi
+
 echo "kernel-independence: ok"

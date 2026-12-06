@@ -136,6 +136,7 @@
     imports helm.
 - Keep `docs/inertia.md`, `docs/inertia-error-handling.md`,
   `examples/inertia/*` and `tests/test_inertia_*` in sync with the API.
-- Examples may import `loam` from `../loam/src` and read a per-example `.env`.
-  The kernel must not: `loam` is not in `stratus.nimble`, and
-  `check_kernel_independence.sh` keeps the kernel clean.
+- Examples import `loam/boot` from `../loam/src` and read a per-example
+  `.env`. The helper scripts pass `-p:../loam/src`; `nimony.paths` does not.
+  The kernel must not import `loam`: it is not in `stratus.nimble`, and
+  `check_kernel_independence.sh` rejects it.

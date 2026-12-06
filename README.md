@@ -109,10 +109,10 @@ nimony --version   # 0.6.5
 
 Los paquetes `vessel` y `jot` viven en `../vessel` y `../jot`; `anchor`
 (cookies) y `helm` (sesiones) en `../anchor` y `../helm`. `loam` vive en
-`../loam` y lo usan **solo los ejemplos** para leer `.env`; el kernel no lo
-importa ni lo requiere `stratus.nimble`. `nimony.paths` los
-resuelve. Para correr los tests con otro toolchain usá
-`NIMONY=/ruta/bin/nimony ./ci/check.sh`.
+`../loam` y lo usan **solo los ejemplos** para leer `.env`, con
+`-p:../loam/src`; el kernel no lo importa ni lo requiere `stratus.nimble`.
+`nimony.paths` resuelve el resto. Para correr los tests con otro toolchain
+usá `NIMONY=/ruta/bin/nimony ./ci/check.sh`.
 
 ## Quick start
 
@@ -120,7 +120,7 @@ resuelve. Para correr los tests con otro toolchain usá
 cd stratus
 mkdir -p bin
 # opcional: cp examples/hello/.env.example examples/hello/.env
-nimony c -o:bin/stratus-hello examples/hello/main.nim
+nimony c -p:../loam/src -o:bin/stratus-hello examples/hello/main.nim
 ./bin/stratus-hello
 
 # en otra terminal
