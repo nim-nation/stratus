@@ -44,6 +44,26 @@ pulse/inertia -> pulse + stratus + jot
 El sujeto cambia una sola vez, y a propósito: el pipeline de datos termina y el
 `Exchange` responde. Eso no es mezclar estilos; es separar el cálculo del efecto.
 
+## ADL y límites de paquete
+
+Nimony considera las rutinas exportadas del módulo que declara el tipo de un
+argumento, aunque ese módulo no esté importado (`doc/language.md`, "Routines
+attached to argument types"). Es ADL por diseño, no una fuga del compilador:
+solo entran procs con `*` y con un parámetro del tipo; lo privado y lo que no
+menciona el tipo queda fuera. Nim 2.x no hace esto, así que no es la
+referencia para decidir si un caso es un bug.
+
+Consecuencias para el stack:
+
+- La API pública de un tipo viaja con el tipo. Si un proc no debe ser
+  alcanzable, no se exporta; no hay `import` que lo esconda.
+- Un helper de política de app (cargar `.env`, imprimir y salir) va en un
+  módulo opt-in como `loam/boot`, nunca en el core del paquete.
+- En ejemplos y apps, igual conviene el `import` explícito: deja escrita la
+  dependencia aunque ADL la resuelva sin él.
+- `stratus/src` no conoce `loam`. `nimony.paths` no incluye `../loam/src`;
+  los scripts de ejemplos lo pasan con `-p:../loam/src`.
+
 ## Golden path
 
 ```nim

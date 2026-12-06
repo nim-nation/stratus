@@ -140,3 +140,7 @@
   `.env`. The helper scripts pass `-p:../loam/src`; `nimony.paths` does not.
   The kernel must not import `loam`: it is not in `stratus.nimble`, and
   `check_kernel_independence.sh` rejects it.
+- Nimony resolves the exported routines attached to an argument's nominal
+  type without an import (`doc/language.md`, "Routines attached to argument
+  types"). It is the spec, not a compiler bug; do not "fix" it. Examples
+  still import `loam/boot` explicitly so the dependency is visible.

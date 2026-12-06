@@ -42,6 +42,10 @@ política de la app, no API de la librería: imprime `EnvError` seguro y corta
 el boot. El kernel no importa `loam`; por eso `nimony.paths` ya no lo incluye
 y los ejemplos lo agregan con `-p:../loam/src` (igual que `ci/check_examples.sh`).
 
+Nimony resuelve los getters de `Env` por ADL aunque no importes `loam`
+(`doc/language.md`, "Routines attached to argument types"); los ejemplos
+importan `loam/boot` igual, para que la dependencia se lea.
+
 ```nim
 import loam/boot
 
