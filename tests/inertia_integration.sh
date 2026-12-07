@@ -38,7 +38,9 @@ headers=$(curl -sS -D - -o "$root/nimcache/inertia-it.json" --max-time 3 \
 echo "$headers" | tr -d '\r' | grep -qi '^x-inertia: true' || fail "json x-inertia"
 grep -q '"component":"Home"' "$root/nimcache/inertia-it.json" || fail "json component"
 grep -q '"errors":{}' "$root/nimcache/inertia-it.json" || fail "json errors bag"
-grep -q '"deferredProps":{"default":\["stats"\]}' "$root/nimcache/inertia-it.json" || fail "json deferred metadata"
+# Home does not defer anything: deferred props live on /labs/props so the
+# merged feed's "Load more" stays a single request.
+grep -q '"deferredProps":{}' "$root/nimcache/inertia-it.json" || fail "home has no deferred props"
 
 # 3. Stale asset version: 409 + X-Inertia-Location, same URL.
 headers=$(curl -sS -D - -o /dev/null --max-time 3 \
@@ -46,15 +48,64 @@ headers=$(curl -sS -D - -o /dev/null --max-time 3 \
 echo "$headers" | tr -d '\r' | grep -q '^HTTP/1.1 409' || fail "stale status"
 echo "$headers" | tr -d '\r' | grep -qi '^x-inertia-location: /users' || fail "stale location"
 
-# 4. Partial reload: only the named prop (plus always and shared, not feed).
-body=$(visit -H 'X-Inertia-Partial-Component: Home' -H 'X-Inertia-Partial-Data: stats' "$base/")
+# 4. Partial reload: only the named prop (plus always and shared).
+body=$(visit -H 'X-Inertia-Partial-Component: Labs/Props' -H 'X-Inertia-Partial-Data: stats' "$base/labs/props")
 echo "$body" | grep -q '"stats":{' || fail "partial stats"
-echo "$body" | grep -q '"feed"' && fail "partial leaked feed"
+echo "$body" | grep -q '"lazy"' && fail "partial leaked lazy"
 echo "$body" | grep -q '"deferredProps":{}' || fail "partial deferred empty"
 
-# 5. Deferred metadata is not computed on a full load.
-body=$(visit "$base/")
+# 5. Deferred metadata is not computed on a full load; optional is absent too.
+body=$(visit "$base/labs/props")
+echo "$body" | grep -q '"component":"Labs/Props"' || fail "labs props component"
+echo "$body" | grep -q '"deferredProps":{"default":\["stats"\]}' || fail "labs props deferred metadata"
 echo "$body" | grep -q '"stats":{' && fail "deferred computed on full load"
+echo "$body" | grep -q '"lazy":' && fail "optional computed on full load"
+
+# 5b. /labs: client helpers. The server tick changes on every response, the
+# Form echoes its note through the redirect and the API echoes the posted name.
+body=$(visit "$base/labs")
+echo "$body" | grep -q '"component":"Labs"' || fail "labs component"
+echo "$body" | grep -q '"servedTick":' || fail "labs served tick"
+echo "$body" | grep -q '"deferredProps":{}' || fail "labs declares no deferred props"
+
+headers=$(curl -sS -D - -o /dev/null --max-time 3 -X POST \
+  -H 'Content-Type: application/json' \
+  -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
+  -d '{"note":"hola"}' "$base/labs/submit")
+echo "$headers" | tr -d '\r' | grep -q '^HTTP/1.1 303' || fail "labs submit status"
+echo "$headers" | tr -d '\r' | grep -qi '^location: /labs?sent=hola' || fail "labs submit location"
+
+body=$(visit "$base/labs?sent=hola")
+echo "$body" | grep -q '"sent":"hola"' || fail "labs sent prop"
+
+body=$(curl -sS --max-time 3 -X POST -H 'Content-Type: application/json' \
+  -d '{"name":"Ada"}' "$base/labs/api")
+echo "$body" | grep -q '"ok":true' || fail "labs api ok"
+echo "$body" | grep -q '"received":{"name":"Ada"}' || fail "labs api echo"
+
+# 5c. The tick is a real counter: two responses differ.
+tick_one=$(echo "$body" | grep -o '"servedTick":[0-9]*' | head -1 | cut -d: -f2)
+tick_two=$(visit "$base/labs" | grep -o '"servedTick":[0-9]*' | head -1 | cut -d: -f2)
+[ -n "$tick_one" ] && [ -n "$tick_two" ] || fail "labs tick missing"
+[ "$tick_one" != "$tick_two" ] || fail "labs tick did not advance"
+
+# 5d. A partial reload that leaves the deferred prop out still advertises it:
+# that is the extra request core fires. Asking for it in the same partial
+# reload resolves it and drops it from the metadata (the documented escape).
+body=$(visit -H 'X-Inertia-Partial-Component: Labs/Props' \
+  -H 'X-Inertia-Partial-Data: message' "$base/labs/props")
+echo "$body" | grep -q '"stats":{' && fail "unrequested deferred computed"
+echo "$body" | grep -q '"deferredProps":{"default":\["stats"\]}' || fail "re-defer metadata"
+
+body=$(visit -H 'X-Inertia-Partial-Component: Labs/Props' \
+  -H 'X-Inertia-Partial-Data: message,stats' "$base/labs/props")
+echo "$body" | grep -q '"stats":{' || fail "combined partial stats"
+echo "$body" | grep -q '"deferredProps":{}' || fail "combined partial deferred empty"
+
+# 5e. The optional prop only travels when asked for.
+body=$(visit -H 'X-Inertia-Partial-Component: Labs/Props' \
+  -H 'X-Inertia-Partial-Data: lazy' "$base/labs/props")
+echo "$body" | grep -q '"lazy":"Loaded only when visible"' || fail "optional lazy"
 
 # 6. Path params and a real 404.
 body=$(visit "$base/users/1")

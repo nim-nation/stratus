@@ -437,6 +437,56 @@ manda toda la metadata v3. Lo que el MVP de `drift` expone hoy:
 | Polling / prefetch | sí | `usePoll` / `usePrefetch` |
 | Head management | n/a | `<Head>` (Solid `useHead`) |
 
+### Recorrido de `/labs` y `/labs/props`
+
+Los ejemplos `app` y `styled` montan las dos páginas; son la documentación
+ejecutable de los ayudantes de cliente y del ciclo de vida de los props.
+
+`/labs` — ayudantes de cliente:
+
+| Tarjeta | Qué prueba | Qué mirar |
+|---|---|---|
+| `useProp` + `usePoll` | Un prop con `loaded`/`loading` y un poll de 5 s con `only: ['message', 'servedTick']` | `servedTick` sube en cada tick: es el contador del servidor |
+| `useRemember` | Estado en la entrada de historial, con key | El contador sobrevive Back/Forward, no una visita nueva |
+| `useHttp` | POST que no navega (`/labs/api` devuelve el eco) | El JSON de respuesta y que la URL no cambia |
+| `Form` | `FormData` nativo + visita Inertia | El 303 vuelve con `?sent=<note>` y la página lo muestra |
+| Log de eventos | `router.on('start'\|'finish'\|'prefetched')` | Un request por acción; `only=...` cuando es partial |
+
+`/labs/props` — props del servidor:
+
+| Tarjeta | Qué prueba |
+|---|---|
+| `optional` + `<WhenVisible>` | `lazy` no viaja en la primera respuesta; se pide al entrar en viewport |
+| `deferred` + `<Deferred>` | `stats` se calcula después del primer paint; el slot trae `reloading` |
+| "Deferred se vuelve a diferir" | El request extra que core agrega en cada visita |
+| `usePrefetch('/feed')` | El cache del **target**, no el de la página actual |
+
+### Deferred se vuelve a diferir
+
+`@inertiajs/core` pide **todos** los `deferredProps` de la respuesta en
+**cada visita**: `router.reload`, `usePoll`, `WhenVisible` y un `<Link>` a la
+misma página incluidos. No es un bug de `stratus` ni de `drift`; los e2e de
+core lo afirman (`tests/deferred-props.spec.ts`: "we are not caching deferred
+props after reload", "props will re-defer if a link is clicked to go to the
+same page again"). Es también lo que alimenta el `reloading` de
+`<Deferred>`.
+
+Consecuencia de diseño: **no pongas un prop diferido en una página que
+pollea** (o que pagina con `router.reload`), porque cada tick cuesta un
+request más y el servidor recalcula el prop. Por eso `stats` vive en
+`/labs/props` (sin poll) y `demoHome` no declara props diferidos: `Load more`
+del Home hace un solo partial reload.
+
+Cómo se hace bien:
+
+- Revalidar a mano: `router.reload({ only: ['stats'] })`.
+- Si el poll **sí** quiere el diferido fresco, pedilo en el mismo partial:
+  `usePoll(5000, { only: ['message', 'stats'] })`. El servidor lo resuelve en
+  esa respuesta, deja de listarlo en `deferredProps` y no hay segundo
+  request. El test de integración lo cubre (`only=message,stats`).
+- Si no querés recalcularlo cada tick, movelo a una página sin poll (lo que
+  hace el ejemplo).
+
 ## Live props con pulse
 
 El servidor no conoce pulse: `stratus/http/inertia` solo arma la metadata

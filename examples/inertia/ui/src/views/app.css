@@ -176,6 +176,17 @@ code {
   margin: 28px 0;
 }
 
+/* A two-up tour: four cards read better as 2×2 than as 3 + 1. */
+.grid.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 720px) {
+  .grid.two {
+    grid-template-columns: 1fr;
+  }
+}
+
 .card {
   background: linear-gradient(180deg, var(--surface-2), var(--surface));
   border: 1px solid var(--line);
@@ -437,4 +448,73 @@ input:focus {
 
 .ribbon code {
   color: #f0b48a;
+}
+
+/* Labs is documentation: the log and the scroll spacer are part of the page. */
+.spacer {
+  display: grid;
+  place-items: center;
+  height: 60vh;
+  margin: 18px 0;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.eventlog {
+  margin: 28px 0 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 16px 20px 18px;
+}
+
+.eventlog summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.eventlog summary .muted {
+  font-weight: 400;
+}
+
+.eventlog ol {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.ev {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+  font-size: 0.78rem;
+}
+
+.ev.ok {
+  border-color: var(--ok);
+}
+
+.ev.error {
+  border-color: var(--bad);
+}
+
+.ev.pending {
+  border-color: var(--accent);
+}
+
+.ev.prefetched {
+  border-color: var(--accent-2);
+}
+
+.ev-meta {
+  color: var(--muted);
+  font-family: var(--mono);
 }

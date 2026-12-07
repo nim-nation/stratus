@@ -1,14 +1,12 @@
-import { For, Show, createSignal } from 'solid-js'
+import { For, createSignal } from 'solid-js'
 import { Link, router } from '@nimgular/drift'
 import Layout from '../views/Layout'
 
 type Post = { id: number; title: string; author: string }
-type Stats = { users: number; countries: number; uptime: string }
 
 type HomeProps = {
   message?: string
   feed?: Post[]
-  stats?: Stats
   countries?: string[]
 }
 
@@ -39,28 +37,14 @@ export default function Home(props: HomeProps) {
 
       <section class="grid">
         <article class="card">
-          <h2>Deferred</h2>
-          <Show when={props.stats} fallback={<p class="muted">The client just asked for it…</p>}>
-            {(stats) => (
-              <dl class="stats">
-                <div>
-                  <dt>Users</dt>
-                  <dd>{stats().users}</dd>
-                </div>
-                <div>
-                  <dt>Countries</dt>
-                  <dd>{stats().countries}</dd>
-                </div>
-                <div>
-                  <dt>Uptime</dt>
-                  <dd>{stats().uptime}</dd>
-                </div>
-              </dl>
-            )}
-          </Show>
-          <p class="hint">
-            Not computed on the first paint; announced in <code>deferredProps</code>.
+          <h2>Server props</h2>
+          <p class="muted">
+            Deferred, optional (<code>WhenVisible</code>) and prefetch live on their own page: they
+            re-defer on every visit, so they get room to explain it.
           </p>
+          <Link href="/labs/props" class="button ghost">
+            /labs/props
+          </Link>
         </article>
 
         <article class="card">
@@ -91,6 +75,10 @@ export default function Home(props: HomeProps) {
         <button class="button ghost" onClick={loadMore}>
           Load more
         </button>
+        <p class="hint">
+          One partial reload (<code>only: ['feed']</code>). This page no longer declares deferred
+          props, so the next page costs a single request.
+        </p>
       </section>
 
       <section class="card">

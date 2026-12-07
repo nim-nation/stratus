@@ -158,6 +158,11 @@
     imports helm.
 - Keep `docs/inertia.md`, `docs/inertia-error-handling.md`,
   `examples/inertia/*` and `tests/test_inertia_*` in sync with the API.
+- `/labs` (client helpers) and `/labs/props` (optional/deferred) are split on
+  purpose: core re-requests every `deferredProps` entry on each visit, so a
+  polled page that declares one costs two requests per tick. Do not merge them
+  back; `docs/inertia.md` ("Deferred se vuelve a diferir") documents the
+  escape hatch (`only: ['message', 'stats']` in the poll).
 - Examples import `loam/boot` from `../loam/src` and read a per-example
   `.env`. The helper scripts pass `-p:../loam/src`; `nimony.paths` does not.
   The kernel must not import `loam`: it is not in `stratus.nimble`, and

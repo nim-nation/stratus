@@ -1,14 +1,15 @@
 # Inertia examples
 
-Three Nimony servers and one Solid 2 client. `app` and `styled` mount the
+Five Nimony servers and one Solid 2 client. `app` and `styled` mount the
 same full routes and serve the same UI in `ui/`; only the HTML shell changes,
 so the client survives that server swap unchanged. `hello` is intentionally
-smaller: it has its own entry with one page and no navigation.
+smaller: it has its own entry with one page and no navigation. `live` and
+`session` add pulse and helm on top of the same page protocol.
 
 | Example | Port | Entry | What it shows |
 |---|---|---|---|
 | `hello` | 18080 | `/src/views/hello.tsx` | The smallest page: one handler, one component, the default shell |
-| `app` | 8080 | `/src/views/app.tsx` | Shared props, flash, validation errors, a deferred prop, a merged and an infinite-scroll feed, a once prop, path params, a 303, error pages (404/403/500) and a Labs page for the client helpers |
+| `app` | 8080 | `/src/views/app.tsx` | Shared props, flash, validation errors, a merged and an infinite-scroll feed, a once prop, path params, a 303, error pages (404/403/500), `/labs` for the client helpers and `/labs/props` for optional/deferred props |
 | `styled` | 18082 | `/src/views/app.tsx` | The same routes and UI, with a custom `RootTemplate` (the static-SSR seam) |
 | `live` | 18084 | `/src/views/live.tsx` | Live props over pulse: two tabs, one message prop, `toOthers` |
 | `session` | 18086 | `/src/views/session.tsx` | helm sessions: flash, validation errors, fragment redirect |
@@ -45,7 +46,7 @@ PORT=5177 STRATUS_TARGET=http://localhost:18086 pnpm dev -- --bypass-lock  # ses
 
 | Client | Server | Shows |
 |---|---|---|
-| http://localhost:5173 | `app` :8080 | shared props, flash, errors, deferred, merge, infinite scroll, once, 303, labs |
+| http://localhost:5173 | `app` :8080 | shared props, flash, errors, merge, infinite scroll, once, 303, `/labs`, `/labs/props` |
 | http://localhost:5174 | `hello` :18080 | the smallest page, no nav |
 | http://localhost:5175 | `styled` :18082 | the full UI under a custom `RootTemplate` |
 | http://localhost:5176 | `live` :18084 | open two tabs; send a message and both update |
@@ -57,7 +58,17 @@ dependency cache. `--bypass-lock` is needed because Vite 8 allows one dev
 process per project; each instance has its own cache, so they do not race.
 
 The client imports `@nimgular/drift` from `../../../../drift` (the workspace
-sibling). If you change drift, rebuild it there with `pnpm build`.
+sibling). pnpm materialises that `file:` dependency as a **copy**, so a change
+in drift needs two steps:
+
+```sh
+cd ../../../../drift && pnpm build        # dist/
+cd - && pnpm install --force --offline    # refresh the copy in ui/node_modules
+```
+
+A stale copy (or an old `.vite-<PORT>` dep cache) is the usual reason the
+example keeps the old behaviour after a rebuild. If it still looks stale,
+start Vite with `pnpm dev -- --force` and hard-reload the browser.
 
 ## Build and run a server
 
@@ -92,10 +103,10 @@ curl -i -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:8080/
 # a stale asset version: 409 + X-Inertia-Location
 curl -i -H 'X-Inertia: true' -H 'X-Inertia-Version: 0' localhost:8080/users
 
-# a partial reload: only the prop that was asked for
+# a partial reload: only the prop that was asked for (Labs/Props defers stats)
 curl -s -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
-  -H 'X-Inertia-Partial-Component: Home' \
-  -H 'X-Inertia-Partial-Data: stats' localhost:8080/
+  -H 'X-Inertia-Partial-Component: Labs/Props' \
+  -H 'X-Inertia-Partial-Data: stats' localhost:8080/labs/props
 
 # infinite scroll: scrollProps + the merge path
 curl -s -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:8080/feed
@@ -114,7 +125,23 @@ curl -i -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:8080/boom
 
 # a typo URL, full navigation: the branded HTML shell with status 404
 curl -i localhost:8080/nope
+
+# /labs: the server tick proves a poll hit the server
+curl -s -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:8080/labs
+# /labs/props: 'stats' is deferred, 'lazy' is optional
+curl -s -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:8080/labs/props
+# Form: a 303 that carries the posted note back
+curl -i -X POST -H 'Content-Type: application/json' \
+  -d '{"note":"hola"}' localhost:8080/labs/submit
+# useHttp: the endpoint echoes the name it received
+curl -s -X POST -H 'Content-Type: application/json' \
+  -d '{"name":"Ada"}' localhost:8080/labs/api
 ```
+
+The `/labs` split is part of the lesson: core re-requests every deferred prop
+on each visit, so `/labs` (which polls) declares none and `/labs/props` owns
+them. [docs/inertia.md](../../docs/inertia.md) has the rule and the escape
+hatch (`only: ['message', 'stats']`).
 
 ## Live props and sessions
 
