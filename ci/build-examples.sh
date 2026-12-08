@@ -1,7 +1,7 @@
 #!/bin/sh
 # Release build for the build job: the standalone examples (see
 # ci/check_examples.sh for the same set, compile-only).
-# BUILD_OUT is set by nimony-ci (artifact dir); defaults to bin/ locally.
+# BUILD_OUT is the artifact directory set by the build job in .github/workflows/ci.yml; it defaults to bin/ for a local run.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 nimony=${NIMONY:-nimony}
