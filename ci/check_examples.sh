@@ -12,9 +12,9 @@ cd "$root"
 "$nimony" c -o:"$root/nimcache/check-hello" examples/hello/main.nim
 "$nimony" c -o:"$root/nimcache/check-inertia-hello" examples/inertia/hello/main.nim
 "$nimony" c -o:"$root/nimcache/check-inertia-styled" examples/inertia/styled/main.nim
-# inertia/live (needs pulse) and inertia/session (needs helm+anchor) are
-# full-stack demos: they are not compiled here, they move to the
-# nim-nation/examples repo (stratus must stay standalone).
+# inertia/live (needs pulse) and inertia/session (needs helm+anchor) were
+# full-stack demos; they live in the nim-nation/examples repo (stratus
+# must stay standalone).
 "$nimony" c -o:"$root/nimcache/check-http-features" examples/http-features/main.nim
 
 echo "examples: ok"

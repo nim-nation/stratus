@@ -82,8 +82,9 @@ mkdir -p bin
 nimony c -o:bin/inertia-hello  examples/inertia/hello/main.nim   # :18080
 nimony c -o:bin/inertia-app    examples/inertia/app/main.nim     # :8080
 nimony c -o:bin/inertia-styled examples/inertia/styled/main.nim  # :18082
-nimony c -p:../pulse/src -o:bin/inertia-live examples/inertia/live/main.nim  # :18084
-nimony c -p:../helm/src -p:../anchor/src -o:bin/inertia-session examples/inertia/session/main.nim  # :18086
+# inertia-live (:18084, needs pulse) and inertia-session (:18086, needs
+# helm+anchor) are full-stack demos: they live in the nim-nation/examples
+# repo (apps/inertia-live, apps/inertia-session), not here.
 ```
 
 `STRATUS_PORT` changes the port; `STRATUS_INERTIA_ENTRY` changes the module
@@ -160,7 +161,7 @@ curl -s -b /tmp/sid -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
   localhost:18086/subscribe
 ```
 
-`tests/inertia_extras_integration.sh` runs the same checks end to end.
+`tests/inertia_extras.sh` in the `nim-nation/examples` repo runs the same checks end to end.
 
 ## Error pages
 

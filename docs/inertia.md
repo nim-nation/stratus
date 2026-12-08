@@ -559,7 +559,7 @@ proc subscribe(x: Exchange) {.passive.} =
 - Límite actual de helm: `Session.flash` guarda strings. Para un flash con
   objetos, usá `page.flash(name, value)` en el handler que renderiza la página
   o extendé el payload de helm.
-- Ejemplo completo: `examples/inertia/session`.
+- Ejemplo completo: repo `nim-nation/examples`, `apps/inertia-session`.
 
 ## Scroll props
 
@@ -587,8 +587,9 @@ El integration prueba: primera pintura HTML, visita JSON, 409 de versión,
 partial reload, deferred, path params, errores de validación, 303, páginas de
 error (404 de ruta y de handler, 403, 500 sin detalle, HTML y JSON) y el 413
 de body limit, que sigue siendo `problem+json` aunque la visita sea Inertia.
-`inertia_extras_integration.sh` agrega live props (metadata + POST) y sesiones
-(errores, flash, fragment redirect y preserveFragment).
+`tests/inertia_extras.sh` en el repo `nim-nation/examples` agrega live props
+(metadata + POST) y sesiones (errores, flash, fragment redirect y
+preserveFragment).
 
 ## Limitaciones conocidas
 

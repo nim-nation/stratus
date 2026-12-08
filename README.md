@@ -402,7 +402,6 @@ cd stratus
 ./ci/check.sh              # nif-closure + pureza + independencia + unit + integración
 ./tests/integration.sh     # compila el ejemplo, levanta el server, curl
 ./tests/inertia_integration.sh
-./tests/inertia_extras_integration.sh
 ./tests/http_features_integration.sh
 ```
 

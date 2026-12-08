@@ -51,5 +51,6 @@ proc envPort(name: string, fallback: uint16): uint16 =
 
 `inertia/live/` (necesita `pulse`) e `inertia/session/` (necesita
 `helm` + `anchor`) son demos que combinan varios paquetes del stack: no se
-compilan en el CI de stratus, que debe vivir standalone. Su lugar es el
-repo `nim-nation/examples`, junto con el `app` de helm.
+compilan en el CI de stratus, que debe vivir standalone. Viven en el repo
+`nim-nation/examples` (`apps/inertia-live`, `apps/inertia-session`), junto
+con el demo `helm-app`.
