@@ -11,7 +11,7 @@ cd "$root"
 
 bin="$root/nimcache/inertia-it-app"
 rm -f "$bin"
-"$nimony" c -p:"$root/../loam/src" -o:"$bin" examples/inertia/app/main.nim
+"$nimony" c -o:"$bin" examples/inertia/app/main.nim
 [ -x "$bin" ] || { echo "inertia integration: FAIL (no binary)"; exit 1; }
 
 STRATUS_PORT=$port STRATUS_BODY_LIMIT=64 "$bin" > "${TMPDIR:-/tmp}/inertia-it.log" 2>&1 &

@@ -6,7 +6,7 @@
 ##   nimony c -o:bin/inertia-styled examples/inertia/styled/main.nim
 ##   ./bin/inertia-styled      # http://localhost:18082
 ##
-## Optional: cp examples/inertia/styled/.env.example examples/inertia/styled/.env
+## Optional: export the variables from examples/inertia/styled/.env.example
 ##
 ## It mounts the same routes and shared props as the app example; only the
 ## shell changes. That is what makes the client survive a server swap.
@@ -15,12 +15,20 @@ import std/[syncio, logging]
 import stratus
 import jot
 import ../demo
-import loam/boot
+import std/[envvars, strutils]
 
 var logger = newConsoleLogger(fmtStr = verboseFmtStr)
 addHandler(logger)
 
-let configEnv = loadOrExit(@["examples/inertia/styled/.env"])
+
+proc envPort(name: string, fallback: uint16): uint16 =
+  let v = getEnv(name)
+  if v.len == 0: return fallback
+  try:
+    result = parseInt(v).uint16
+  except ErrorCode:
+    echo "invalid ", name, ": ", v
+    quit(1)
 
 proc paperShell(): RootTemplate =
   result = rootTemplate(proc (ctx: RootContext): string {.closure.} =
@@ -53,7 +61,7 @@ let app = stratus(newGraph())
   .mount(demoRoutes(home))
 
 proc main() {.passive, raises.} =
-  let port = configEnv.getPort("STRATUS_PORT", 18082'u16).valueOrExit()
+  let port = envPort("STRATUS_PORT", 18082'u16)
   info("inertia styled on ", port)
   run(app, defaultConfig(port))
 

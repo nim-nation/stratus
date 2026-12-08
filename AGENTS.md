@@ -173,11 +173,11 @@
   polled page that declares one costs two requests per tick. Do not merge them
   back; `docs/inertia.md` ("Deferred se vuelve a diferir") documents the
   escape hatch (`only: ['message', 'stats']` in the poll).
-- Examples import `loam/boot` from `../loam/src` and read a per-example
-  `.env`. The helper scripts pass `-p:../loam/src`; `nimony.paths` does not.
-  The kernel must not import `loam`: it is not in `stratus.nimble`, and
-  `check_kernel_independence.sh` rejects it.
+- Examples read config from the process environment only (`std/envvars`
+  local helpers; no `.env` loading, no `loam`). The kernel must not import
+  `loam`: it is not in `stratus.nimble`, and `check_kernel_independence.sh`
+  rejects it. Full-stack demos that need pulse/helm do not live here; they
+  belong to the `nim-nation/examples` repo.
 - Nimony resolves the exported routines attached to an argument's nominal
   type without an import (`doc/language.md`, "Routines attached to argument
-  types"). It is the spec, not a compiler bug; do not "fix" it. Examples
-  still import `loam/boot` explicitly so the dependency is visible.
+  types"). It is the spec, not a compiler bug; do not "fix" it.

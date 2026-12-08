@@ -29,7 +29,7 @@ if r.status != 500:
 echo r.status
 EOF
 
-if ! "$nimony" c -r -p:"$root/src" -p:"$root/../vessel/src" "$tmp/kernel.nim" >"$tmp/out" 2>&1; then
+if ! "$nimony" c -r -p:"$root/src" -p:"$root/deps/vessel/src" "$tmp/kernel.nim" >"$tmp/out" 2>&1; then
   echo "kernel-independence: FAIL (kernel did not compile without jot)"
   cat "$tmp/out"
   exit 1
@@ -69,7 +69,7 @@ fi
 
 # loam is an example-only dependency. It is not in stratus.nimble and not on
 # nimony.paths, so the kernel cannot import it by accident; this check keeps
-# the rule explicit even when a developer adds -p:../loam/src by hand.
+# the rule explicit even when a developer adds a sibling loam path by hand.
 if grep -rnE '^[[:space:]]*(import|export).*loam' "$root/src/stratus" >/dev/null 2>&1; then
   echo "kernel-independence: FAIL (stratus imports loam)"
   grep -rnE '^[[:space:]]*(import|export).*loam' "$root/src/stratus" | head -10

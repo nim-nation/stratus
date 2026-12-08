@@ -3,7 +3,7 @@
 ##   nimony c -o:bin/inertia-hello examples/inertia/hello/main.nim
 ##   ./bin/inertia-hello
 ##
-## Optional: cp examples/inertia/hello/.env.example examples/inertia/hello/.env
+## Optional: export the variables from examples/inertia/hello/.env.example
 ##   curl -i localhost:18080/
 ##   curl -i -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:18080/
 ##
@@ -14,13 +14,25 @@
 import std/[syncio, logging]
 import stratus
 import jot
-import loam/boot
+import std/[envvars, strutils]
 
 var logger = newConsoleLogger(fmtStr = verboseFmtStr)
 addHandler(logger)
 
-let configEnv = loadOrExit(@["examples/inertia/hello/.env"])
-let entry = configEnv.getString("STRATUS_INERTIA_ENTRY", "/src/views/hello.tsx").valueOrExit()
+
+proc envPort(name: string, fallback: uint16): uint16 =
+  let v = getEnv(name)
+  if v.len == 0: return fallback
+  try:
+    result = parseInt(v).uint16
+  except ErrorCode:
+    echo "invalid ", name, ": ", v
+    quit(1)
+
+proc envString(name: string, fallback: string): string =
+  let v = getEnv(name)
+  if v.len == 0: fallback else: v
+let entry = envString("STRATUS_INERTIA_ENTRY", "/src/views/hello.tsx")
 
 proc home(x: Exchange) {.passive.} =
   let p = page("Hello")
@@ -38,7 +50,7 @@ let app = stratus(newGraph())
   .mount(routes().get("/", home))
 
 proc main() {.passive, raises.} =
-  let port = configEnv.getPort("STRATUS_PORT", 18080'u16).valueOrExit()
+  let port = envPort("STRATUS_PORT", 18080'u16)
   info("inertia hello on ", port)
   info("entry ", entry)
   run(app, defaultConfig(port))

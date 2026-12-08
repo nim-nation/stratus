@@ -3,7 +3,7 @@
 ##   nimony c -o:bin/inertia-app examples/inertia/app/main.nim
 ##   ./bin/inertia-app
 ##
-## Optional: cp examples/inertia/app/.env.example examples/inertia/app/.env
+## Optional: export the variables from examples/inertia/app/.env.example
 ##
 ## Then, in examples/inertia/ui:
 ##   pnpm install
@@ -16,13 +16,35 @@ import std/[syncio, logging]
 import stratus
 import jot
 import ../demo
-import loam/boot
+import std/[envvars, strutils]
 
 var logger = newConsoleLogger(fmtStr = verboseFmtStr)
 addHandler(logger)
 
-let configEnv = loadOrExit(@["examples/inertia/app/.env"])
-let entry = configEnv.getString("STRATUS_INERTIA_ENTRY", "/src/views/app.tsx").valueOrExit()
+
+proc envPort(name: string, fallback: uint16): uint16 =
+  let v = getEnv(name)
+  if v.len == 0: return fallback
+  try:
+    result = parseInt(v).uint16
+  except ErrorCode:
+    echo "invalid ", name, ": ", v
+    quit(1)
+
+# Env config from the process environment only (no .env file loading):
+# export the variables listed in .env.example, or accept the defaults.
+proc envInt(name: string, fallback: int): int =
+  let v = getEnv(name)
+  if v.len == 0: return fallback
+  try:
+    result = parseInt(v)
+  except ErrorCode:
+    echo "invalid ", name, ": ", v
+    quit(1)
+proc envString(name: string, fallback: string): string =
+  let v = getEnv(name)
+  if v.len == 0: fallback else: v
+let entry = envString("STRATUS_INERTIA_ENTRY", "/src/views/app.tsx")
 
 proc home(x: Exchange) {.passive.} =
   demoHome(x, "A Nimony server, a Solid client, one page object.", "")
@@ -39,11 +61,11 @@ let app = stratus(newGraph())
   .mount(demoRoutes(home))
 
 proc main() {.passive, raises.} =
-  let port = configEnv.getPort("STRATUS_PORT", 8080'u16).valueOrExit()
+  let port = envPort("STRATUS_PORT", 8080'u16)
   info("inertia app on ", port)
   info("entry ", entry)
   var cfg = defaultConfig(port)
-  cfg.bodyLimit = configEnv.getInt("STRATUS_BODY_LIMIT", 1024 * 1024).valueOrExit()
+  cfg.bodyLimit = envInt("STRATUS_BODY_LIMIT", 1024 * 1024)
   run(app, cfg)
 
 try:

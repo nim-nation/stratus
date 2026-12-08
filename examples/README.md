@@ -1,60 +1,55 @@
 # stratus examples
 
-Todos los ejemplos corren desde la raíz del repo (`cd stratus`). Cada uno
-puede leer su propio `.env` opcional con `loam/boot`; el kernel no importa `loam`
-ni lo requiere `stratus.nimble`.
+Todos los ejemplos corren desde la raíz del repo (`cd stratus`), con las
+dependencias ya resueltas (`pnak fetch` una vez; `nimony.paths` apunta a
+`src/` y `deps/`). La configuración se lee **solo del entorno del proceso**
+con helpers locales `std/envvars` (`envPort`/`envInt`/`envString` en cada
+`main.nim`): los valores inválidos cortan el boot con mensaje y exit 1.
+No hay carga de `.env` ni dependencia de `loam` en los ejemplos.
 
-| Ejemplo | Puerto por defecto | `.env` |
+| Ejemplo | Puerto por defecto | Variables |
 |---|---:|---|
-| [`hello/`](hello/main.nim) | 8080 | `examples/hello/.env` |
-| [`http-features/`](http-features/main.nim) | 18084 | `examples/http-features/.env` |
-| [`inertia/hello/`](inertia/hello/main.nim) | 18080 | `examples/inertia/hello/.env` |
-| [`inertia/app/`](inertia/app/main.nim) | 8080 | `examples/inertia/app/.env` |
-| [`inertia/styled/`](inertia/styled/main.nim) | 18082 | `examples/inertia/styled/.env` |
+| [`hello/`](hello/main.nim) | 8080 | `STRATUS_PORT`, `STRATUS_BODY_LIMIT` |
+| [`http-features/`](http-features/main.nim) | 18084 | `STRATUS_PORT`, `STRATUS_BODY_LIMIT` |
+| [`inertia/hello/`](inertia/hello/main.nim) | 18080 | `STRATUS_PORT`, `STRATUS_INERTIA_ENTRY` |
+| [`inertia/app/`](inertia/app/main.nim) | 8080 | `STRATUS_PORT`, `STRATUS_BODY_LIMIT`, `STRATUS_INERTIA_ENTRY` |
+| [`inertia/styled/`](inertia/styled/main.nim) | 18082 | `STRATUS_PORT` |
 
-Para probar el soporte de `.env`:
-
-```sh
-cp examples/hello/.env.example examples/hello/.env
-# editá STRATUS_PORT / STRATUS_BODY_LIMIT si querés
-nimony c -p:../loam/src -o:bin/stratus-hello examples/hello/main.nim
-./bin/stratus-hello
-```
-
-`STRATUS_PORT` y `STRATUS_BODY_LIMIT` se leen con getters tipados. Los
-ejemplos de Inertia además usan `STRATUS_INERTIA_ENTRY`.
-
-## Precedencia
-
-El entorno real gana:
+Cada carpeta trae un `.env.example` como referencia de las variables; es
+documentación, no lo lee ningún programa:
 
 ```sh
-STRATUS_PORT=18090 ./bin/stratus-hello   # usa 18090, no el .env
+nimony c -o:bin/stratus-hello examples/hello/main.nim
+STRATUS_PORT=18090 ./bin/stratus-hello
 ```
 
-Los scripts de integración hacen exactamente eso para fijar puertos y límites
-sin depender de un archivo local.
+Los scripts de integración hacen exactamente eso para fijar puertos y
+límites sin depender de archivos locales.
 
-## Boot compartido
+## Boot
 
-Los ejemplos importan `loam/boot` para `loadOrExit` y `valueOrExit`. Es
-política de la app, no API de la librería: imprime `EnvError` seguro y corta
-el boot. El kernel no importa `loam`; por eso `nimony.paths` ya no lo incluye
-y los ejemplos lo agregan con `-p:../loam/src` (igual que `ci/check_examples.sh`).
-
-Nimony resuelve los getters de `Env` por ADL aunque no importes `loam`
-(`doc/language.md`, "Routines attached to argument types"); los ejemplos
-importan `loam/boot` igual, para que la dependencia se lea.
+No hay módulo de boot compartido: cada `main` declara sus helpers de
+entorno junto a los imports. Es política de la app, no API de la librería.
+El kernel no importa `loam` ni ningún paquete de configuración; eso lo
+garantiza `ci/check_kernel_independence.sh`, y no hace falta que los
+ejemplos agreguen paths de hermanos (`nimony.paths` alcanza).
 
 ```nim
-import loam/boot
+import std/[envvars, strutils]
 
-let configEnv = loadOrExit(@["examples/hello/.env"])
-let port = configEnv.getPort("STRATUS_PORT", 8080'u16).valueOrExit()
+proc envPort(name: string, fallback: uint16): uint16 =
+  let v = getEnv(name)
+  if v.len == 0: return fallback
+  try:
+    result = parseInt(v).uint16
+  except ValueError:
+    echo "invalid ", name, ": ", v
+    quit(1)
 ```
 
-Una app real puede usar `case` sobre el `Result` en vez de `valueOrExit`; en
-ese caso no necesita `loam/boot`, solo `import loam`.
+## Demos full-stack fuera de este repo
 
-No leas `.env` por request ni desde un worker; `loadEnv` corre al arrancar,
-antes del pool.
+`inertia/live/` (necesita `pulse`) e `inertia/session/` (necesita
+`helm` + `anchor`) son demos que combinan varios paquetes del stack: no se
+compilan en el CI de stratus, que debe vivir standalone. Su lugar es el
+repo `nim-nation/examples`, junto con el `app` de helm.

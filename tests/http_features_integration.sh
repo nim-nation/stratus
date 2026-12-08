@@ -10,7 +10,7 @@ cd "$root"
 
 bin="$root/nimcache/http-features-it"
 rm -f "$bin"
-"$nimony" c -p:"$root/../loam/src" -o:"$bin" examples/http-features/main.nim
+"$nimony" c -o:"$bin" examples/http-features/main.nim
 [ -x "$bin" ] || { echo "http-features integration: FAIL (no binary)"; exit 1; }
 
 STRATUS_PORT=$port "$bin" > "${TMPDIR:-/tmp}/http-features-it.log" 2>&1 &

@@ -3,7 +3,7 @@
 ##   nimony c -o:bin/stratus-hello examples/hello/main.nim
 ##   ./bin/stratus-hello
 ##
-## Optional: cp examples/hello/.env.example examples/hello/.env
+## Optional: export the variables from examples/hello/.env.example
 ##   curl -i localhost:8080/api/health
 ##   curl -i localhost:8080/api/nope
 ##
@@ -14,12 +14,31 @@ import std/[syncio, logging]
 import vessel
 import stratus/http
 import stratus/serve
-import loam/boot
+import std/[envvars, strutils]
 
 var logger = newConsoleLogger(fmtStr = verboseFmtStr)
 addHandler(logger)
 
-let configEnv = loadOrExit(@["examples/hello/.env"])
+
+proc envPort(name: string, fallback: uint16): uint16 =
+  let v = getEnv(name)
+  if v.len == 0: return fallback
+  try:
+    result = parseInt(v).uint16
+  except ErrorCode:
+    echo "invalid ", name, ": ", v
+    quit(1)
+
+# Env config from the process environment only (no .env file loading):
+# export the variables listed in .env.example, or accept the defaults.
+proc envInt(name: string, fallback: int): int =
+  let v = getEnv(name)
+  if v.len == 0: return fallback
+  try:
+    result = parseInt(v)
+  except ErrorCode:
+    echo "invalid ", name, ": ", v
+    quit(1)
 
 func withServerTag(): Middleware =
   result = proc (next: Handler): Handler {.closure.} =
@@ -48,7 +67,7 @@ proc getUser(x: Exchange) {.passive.} =
     x.respond(json("{\"id\":" & $id & ",\"name\":\"user\"}"))
 
 proc main() {.passive, raises.} =
-  let port = configEnv.getPort("STRATUS_PORT", 8080'u16).valueOrExit()
+  let port = envPort("STRATUS_PORT", 8080'u16)
   info("running on port ", port)
   let g = newGraph()
   # A group carries its own prefix; mount attaches it. Nested groups compose.
@@ -64,7 +83,7 @@ proc main() {.passive, raises.} =
     .around(withServerTag())
     .mount(api)
   var cfg = defaultConfig(port)
-  cfg.bodyLimit = configEnv.getInt("STRATUS_BODY_LIMIT", 1024 * 1024).valueOrExit()
+  cfg.bodyLimit = envInt("STRATUS_BODY_LIMIT", 1024 * 1024)
   run(app, cfg)
 
 try:

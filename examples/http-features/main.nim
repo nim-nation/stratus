@@ -3,7 +3,7 @@
 ##   nimony c -o:bin/http-features examples/http-features/main.nim
 ##   ./bin/http-features
 ##
-## Optional: cp examples/http-features/.env.example examples/http-features/.env
+## Optional: export the variables from examples/http-features/.env.example
 ##
 ##   curl -i localhost:18084/health
 ##   curl -i localhost:18084/empty
@@ -29,12 +29,31 @@
 import std/[syncio, streamio, logging]
 import std/paths as filepaths
 import stratus
-import loam/boot
+import std/[envvars, strutils]
 
 var logger = newConsoleLogger(fmtStr = verboseFmtStr)
 addHandler(logger)
 
-let configEnv = loadOrExit(@["examples/http-features/.env"])
+
+proc envPort(name: string, fallback: uint16): uint16 =
+  let v = getEnv(name)
+  if v.len == 0: return fallback
+  try:
+    result = parseInt(v).uint16
+  except ErrorCode:
+    echo "invalid ", name, ": ", v
+    quit(1)
+
+# Env config from the process environment only (no .env file loading):
+# export the variables listed in .env.example, or accept the defaults.
+proc envInt(name: string, fallback: int): int =
+  let v = getEnv(name)
+  if v.len == 0: return fallback
+  try:
+    result = parseInt(v)
+  except ErrorCode:
+    echo "invalid ", name, ": ", v
+    quit(1)
 
 # A custom IntoResponse: the value knows its representation.
 type HealthDto = object
@@ -157,7 +176,7 @@ let app = stratus(newGraph())
 
 proc main() {.passive, raises.} =
   let sealed = app.seal().need()
-  let port = configEnv.getPort("STRATUS_PORT", 18084'u16).valueOrExit()
+  let port = envPort("STRATUS_PORT", 18084'u16)
   info("http-features on ", port, " with ", sealed.routeCount, " routes")
   var man = sealed.manifest
   var i = 0
@@ -165,7 +184,7 @@ proc main() {.passive, raises.} =
     info(man.routes[i].meth, " ", man.routes[i].path)
     inc i
   var cfg = defaultConfig(port)
-  cfg.bodyLimit = configEnv.getInt("STRATUS_BODY_LIMIT", 4096).valueOrExit()
+  cfg.bodyLimit = envInt("STRATUS_BODY_LIMIT", 4096)
   cfg.poolSize = 2
   run(sealed, cfg)
 

@@ -1,5 +1,5 @@
 version       = "0.5.2"
-author        = "stratus"
+author        = "nim-nation"
 description   = "HTTP framework for Nimony: typed routers, values and runtime (DI via vessel, JSON via jot)"
 license       = "MIT"
 srcDir        = "src"
@@ -8,5 +8,6 @@ srcDir        = "src"
 # it must never import siphon or breeze. ci/check_nif_closure.sh enforces the
 # boundary.
 requires "nim >= 0.6.5"
-requires "vessel >= 0.1.0"
-requires "jot >= 0.1.0"
+requires "https://github.com/nim-nation/vessel#v0.1.0"
+requires "https://github.com/nim-nation/jot#v0.1.0"
+requires "https://github.com/nim-nation/glyph#v0.1.0"
