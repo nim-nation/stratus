@@ -139,6 +139,29 @@ stratus hace **dos writes por respuesta** (`sendHead` + `sendBody`). Bun/Go
 coalescen head+body en uno. Eso —no el router— es el gap per-core que queda.
 Ver [docs/enhancements/parser-serializer.md](../docs/enhancements/parser-serializer.md).
 
+> Nota posterior: el coalescing head+body ya está en 0.6.5; el perfil de
+> [one-core.md](../docs/enhancements/one-core.md) muestra el CPU real actual
+> (`sendto` 49%, `read` 14%, parser 6.6%, `fstat` 3.3%, re-arm 3.1%).
+
+## 1 core
+
+La tabla publicada es `pool=4` (~3 cores). En una máquina de 1 vCPU el
+default actual (`max(2, ...)`) crece el pool de import y muere al arrancar
+(`AssertionDefect` en las lanes); ver
+[docs/enhancements/one-core.md](../docs/enhancements/one-core.md).
+
+Con `poolSize=1` y el accept loop dentro del pool (el hilo principal duerme)
+el server usa exactamente **1.00 core** y hace 71–75k req/s (release), con
+p99 0.80 ms. `pool=1` con el accept en el hilo principal usa 2.0 cores y
+baja a ~55k por core. Contra Bun en 1 core: Elysia/Hono ~90k `/text`,
+stratus 75.7k, pero stratus gana p99 (0.80 vs 1.15 ms), RSS (8.4 vs 41–60 MB),
+`/big` (11.3k vs 5.8–6.2k) y tamaño de despliegue (0.6 MB vs 85 MB).
+Detalle y plan en [docs/enhancements/one-core.md](../docs/enhancements/one-core.md).
+
+Baseline versionable de esa corrida (3 stacks × 6 endpoints × 3 runs, 2 s,
+c=50): [history/20261207T061927Z-3a0ca3f-onecore-baseline.tsv](history/20261207T061927Z-3a0ca3f-onecore-baseline.tsv),
+con las filas en `history/index.tsv` bajo el label `onecore-baseline`.
+
 ## Optimizaciones de esta iteración
 
 A/B de 5 runs, stratus solo, misma máquina (con 13 workers en ambos lados):

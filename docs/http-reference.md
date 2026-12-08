@@ -380,7 +380,7 @@ run(sealed, cfg)
 | `serverName` | `""` | Header `Server` |
 | `checkTargets` | `true` | Tests con Host raros |
 | `compression` | `false` | Texto/JSON grande |
-| `poolSize` | `max(2, min(4, cores div 2))` | Medir antes de cambiar |
+| `poolSize` | `max(2, min(4, cores div 2))` | Medir antes de cambiar; en 1–2 cores usar `1` (ver [one-core.md](enhancements/one-core.md)) |
 
 - Un body mayor que `bodyLimit` se responde **413 antes del dispatch**. No
   llega al handler ni al renderer de Inertia.

@@ -1,0 +1,33 @@
+# timestamp=20261207T061927Z
+# commit=3a0ca3f
+# dirty=1
+# label=onecore-baseline
+# machine=Darwin_27.0.0_arm64
+# cpu=Apple M4 Max
+# nimony=0.6.5 [macosx; arm64]
+# pool=1
+# duration_s=2
+# concurrency=50
+# runs=3
+# endpoints=text json users mw echo big
+# only=stratus elysia hono
+# note=single-lane stratus (-d:release); CPU is instantaneous delta (100=one core), not ps %cpu; Bun 1.4.4, Hono 4.13.5
+app	endpoint	req_s	mean_ms	p99_ms	cpu_pct	rss_mb
+stratus	text	75734.515822	0.659	0.797	100.0	8.4
+stratus	json	76085.545577	0.656	0.799	100.0	8.4
+stratus	users	74579.211193	0.669	0.821	100.0	8.4
+stratus	mw	75486.058368	0.662	0.802	100.0	8.4
+stratus	echo	72411.534433	0.690	0.840	100.0	8.4
+stratus	big	11281.701141	4.433	6.586	100.0	8.4
+elysia	text	90452.149678	0.552	1.149	101.0	48.4
+elysia	json	90293.534537	0.553	1.171	101.0	53.4
+elysia	users	89606.729918	0.557	1.177	101.0	57.0
+elysia	mw	88021.577181	0.567	1.194	101.0	58.5
+elysia	echo	81337.699370	0.614	1.276	101.0	59.4
+elysia	big	5774.975400	8.666	19.443	129.0	59.6
+hono	text	90455.285978	0.552	1.187	101.0	41.0
+hono	json	86569.010580	0.576	1.210	101.0	44.7
+hono	users	85298.078016	0.585	1.221	102.0	48.6
+hono	mw	82239.639845	0.607	1.260	102.0	53.5
+hono	echo	79548.836364	0.627	1.291	102.0	55.4
+hono	big	6209.477994	8.062	15.858	133.0	55.5

@@ -10,6 +10,11 @@ Este documento es el índice. El detalle vive en los otros archivos de
 `docs/enhancements/`. La comparación con Express, Bun, Elysia, Axum y Go está
 en [middleware-factories.md](middleware-factories.md).
 
+Rendimiento en 1 core: el default actual no arranca en 1–2 cores (el pool de
+import tiene 1 lane menos que el default) y `poolSize=1` usa dos hilos. Con
+el accept loop en el pool y el principal dormido: 1.00 core, 71–75k req/s,
+p99 0.80 ms, 8.4 MB RSS. Detalle en [one-core.md](one-core.md).
+
 ## Prioridades
 
 | Prioridad | Tema | Detalle | Estado |
@@ -18,11 +23,14 @@ en [middleware-factories.md](middleware-factories.md).
 | **P0** | Rutas duplicadas silenciosas | [router.md](router.md) | Hecho |
 | **P0** | Una excepción cierra sin 500 | [observability.md](observability.md) | Guard defensivo hecho; Handler no puede raise |
 | **P0** | Grupos de rutas (prefijo + herencia) | [router.md](router.md) | Hecho |
+| **P0** | 1 core: el default no arranca (crece el pool de lanes) | [one-core.md](one-core.md) | Encontrado; fix pendiente |
+| **P1** | 1 core: accept loop en el pool / main dormido (+30% por core) | [one-core.md](one-core.md) | Medido; implementación pendiente |
 | **P1** | `RouteDef.render` | [router.md](router.md) | Pendiente; 3/10 con Inertia como único renderer |
 | **P1** | Límite por extractor (`Body.limit`) | [http-reference.md](../http-reference.md) | Pendiente; necesita API `Result` |
 | **P1** | Helpers de middleware (`requestId`, `responseHeader`, CORS, timing) | [middleware.md](middleware.md) | `requestId` implementado; el resto pendiente |
 | **P2** | Logging por request desde workers | [observability.md](observability.md) | Pendiente |
 | **P3** | Re-perfilar y atacar headers/alloc | [parser-serializer.md](parser-serializer.md), [headers.md](headers.md) | Pendiente |
+| **P3** | ioring: fstat por op, re-arm por op, delivery inline | [one-core.md](one-core.md) | Análisis; upstream/fork pendiente |
 | **P3** | Trie y prefijos sin alloc en 404 | [router.md](router.md) | Hecho |
 | **P4** | H7/H5/H3/H4 | [backend-design.md](../backend-design.md) | Bloqueado por compilador |
 

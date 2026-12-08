@@ -40,6 +40,16 @@
   post entries in `benchmarks/history/`; restore `benchmarks/results*.tsv`
   unless the run updates the published table. A regression outside run noise
   (~±3%) blocks the change. See `benchmarks/history/README.md`.
+- `std/ioring` sizes its lanes (`workerCount + 1`) when it is imported.
+  Never grow the pool after that: `run` must clamp `cfg.poolSize` to the
+  import-time `workerCount`. The current default
+  `max(2, min(4, cores div 2))` is 2 on a 1-core host, which grows the pool
+  past the lanes and crashes at startup (same path as growing 13→14 on a
+  14-core host). See `docs/enhancements/one-core.md`.
+- For a 1-core deployment the accept loop belongs inside the pool and the
+  main thread parks. `poolSize=1` with the old main-thread accept loop is
+  two threads (the passive-wait hook steals work) and loses ~30% per core.
+  Do not move the accept loop back without a measurement.
 - Keep `docs/composition.md`, `docs/http-reference.md` and the golden-path
   tests in sync.
 - Every documentation snippet lives in a compiled example or a test. If a
