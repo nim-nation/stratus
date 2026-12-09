@@ -142,7 +142,10 @@ let ia = inertia(
   build y `assetsIn` expone el error si lo necesitás en el boot.
   El CSS que sirve se linkea solo desde el shell por defecto (un `withRoot`
   propio tiene que iterar `ctx.styles`): Vite lo extrae y el shell es el
-  único HTML. `styles` agrega hojas externas. Para nombres
+  único HTML. El orden es el del directorio (alfabético); con code-splitting
+  y varias hojas, el orden real está en el manifiesto de Vite (diferido,
+  ver [enhancements/vite-assets.md](enhancements/vite-assets.md)). `styles`
+  agrega hojas externas. Para nombres
   hasheados y resolución automática de entry/CSS desde el build, ver
   [enhancements/vite-assets.md](enhancements/vite-assets.md) (diferido).
 - `title` solo se usa si la página no llama `withTitle()`.

@@ -12,7 +12,9 @@ Un build de Vite puede:
 
 - hashear los nombres (`assets/app-3f9a1c2b.js`), que es lo que hace que
   `Cache-Control: immutable` sea correcto;
-- extraer el CSS a un archivo cuyo nombre no está en el JS;
+- extraer el CSS a un archivo cuyo nombre no está en el JS (y, con
+  code-splitting, partir el orden de carga en varios archivos: hoy el shell
+  los linkea en orden alfabético);
 - cambiar el entry entre dev (`/src/views/app.tsx`) y bundle;
 - partir el bundle en chunks que se cargan por import dinámico.
 
