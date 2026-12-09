@@ -13,10 +13,12 @@ No hay carga de `.env` ni dependencia de `loam` en los ejemplos.
 | [`http-features/`](http-features/main.nim) | 18084 | `STRATUS_PORT`, `STRATUS_BODY_LIMIT` |
 | [`inertia/hello/`](inertia/hello/main.nim) | 18080 | `STRATUS_PORT`, `STRATUS_INERTIA_ENTRY` |
 | [`inertia/app/`](inertia/app/main.nim) | 8080 | `STRATUS_PORT`, `STRATUS_BODY_LIMIT`, `STRATUS_INERTIA_ENTRY` |
-| [`inertia/styled/`](inertia/styled/main.nim) | 18082 | `STRATUS_PORT` |
+| [`inertia/styled/`](inertia/styled/main.nim) | 18082 | `STRATUS_PORT`, `STRATUS_INERTIA_ENTRY` |
+| [`static-spa/`](static-spa/main.nim) | 18090 | `STRATUS_PORT` |
 
-Cada carpeta trae un `.env.example` como referencia de las variables; es
-documentación, no lo lee ningún programa:
+Los ejemplos que leen configuración traen un `.env.example` como referencia
+de las variables; es documentación, no lo lee ningún programa (`static-spa`
+sólo toma `STRATUS_PORT`):
 
 ```sh
 nimony c -o:bin/stratus-hello examples/hello/main.nim

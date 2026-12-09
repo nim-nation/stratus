@@ -51,7 +51,9 @@ let ia = inertia(version = ui.version, entry = ui.entry("/src/live.tsx"),
   dispara el `409` de Inertia una vez, como corresponde.
 - Un manifiesto ausente es "modo dev" (vacío), igual que `ui` hoy; uno
   presente pero inválido es error de arranque.
-- No agrega dependencias: `jot` ya es dependencia de stratus.
+- El loader vive en `stratus/http/inertia` (donde `jot` ya está): el
+  módulo de valor `stratus/assets` es std-only y no debe aprender JSON. Si
+  se prefiere std, `std/json` en `assets` también compila con solo `src`.
 
 Costo: un formato externo que hay que seguir (Vite lo documenta y es estable),
 y decidir qué hacer con `imports`/chunks (basta con servir todo el

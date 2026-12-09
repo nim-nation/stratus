@@ -31,10 +31,11 @@ missing binding.
 
 In development the Nimony servers write the HTML shell and Vite serves the
 `/src/views/app.tsx` module; opening `:8080` directly gives a blank page on
-purpose. When `ui/dist` exists (the Vite build), the same binary serves it
-itself: `inertia(ui = "examples/inertia/ui/dist/assets")` answers
-`/assets/*` from memory and links the extracted CSS, so
-`STRATUS_INERTIA_ENTRY=/assets/app.js` needs no proxy.
+purpose. When `ui/dist` exists (the Vite build), `app` and `styled` serve it
+themselves: they pass `inertia(ui = "examples/inertia/ui/dist/assets")` and
+the adapter answers `/assets/*` from memory and links the extracted CSS, so
+`STRATUS_INERTIA_ENTRY=/assets/app.js` needs no proxy. `hello` stays dev-only.
+The `ui` path is relative to the CWD: run the binary from the repo root.
 
 ```sh
 cd ui
@@ -95,8 +96,9 @@ nimony c -o:bin/inertia-styled examples/inertia/styled/main.nim  # :18082
 the shell points to (`/assets/app.js` in bundle mode);
 `STRATUS_BODY_LIMIT` changes the 413 threshold (the integration script uses
 64 to exercise the pre-dispatch path). `app` and `styled` default to
-`/src/views/app.tsx`; `hello` defaults to `/src/views/hello.tsx`. The UI dir
-is the constant `examples/inertia/ui/dist/assets`; absent, Vite serves.
+`/src/views/app.tsx`; `hello` defaults to `/src/views/hello.tsx`. `app` and
+`styled` pass the constant `examples/inertia/ui/dist/assets` (relative to the
+CWD); absent, the set is empty and Vite serves.
 
 ## What the demo proves with curl
 

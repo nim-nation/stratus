@@ -640,9 +640,10 @@ preserveFragment).
 - SSR sigue fuera: el shell es un `RootTemplate`, pero renderizar Solid
   requiere un runtime JS. No hay sidecar de Node por decisión del stack.
 - El servidor sirve su propio build cuando se le pasa `ui`: una GET por
-  archivo bajo `/assets/`, con la política de assets del kernel. En
-  desarrollo no se pasa (o el directorio no existe) y Vite sirve el entry y
-  las páginas. Los assets son un snapshot del boot: se reinicia al rebuild.
+  archivo bajo `/assets/`, con la política de assets del kernel. El switch
+  es la **presencia del directorio**, no el modo: la misma app puede pasar
+  siempre `ui` y en dev el set queda vacío, con Vite sirviendo el entry y las
+  páginas. Los assets son un snapshot del boot: se reinicia al rebuild.
 - `respond(p)`/`respondPage(p)` necesitan que `inertiaMiddleware` esté
   montado en el subárbol; sin el binding responde 500.
 - Un 413 (body demasiado grande) se responde antes del dispatch, así que sigue

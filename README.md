@@ -15,7 +15,7 @@ con una frontera interna; el DI vive en **`vessel`**, el paquete standalone.
 | `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream; upgrade reservado), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `group` + `mount` (prefijos que componen), manifest, middleware/renderer heredados por subárbol y middleware por ruta, request ids v7 (`requestIdMiddleware`); `seal()` detecta ciclos y duplicados por forma |
 | `stratus/http/inertia` | ✅ M4 | Servidor Inertia v3: página inicial, `X-Inertia`, 409 de versión, redirects normalizados, partial reloads, shared/once/deferred/merge, scroll y live metadata, historial y páginas de error (`Error` con el status real); sirve su propio build (`ui`) y linkea su CSS |
 | `stratus/assets` | ✅ | Archivos declarados: `assetsOf` (lista explícita), `assetsIn` (directorio construido), sha256, naming hashed/verbatim, MIME. Solo std |
-| `stratus/http/assets` | ✅ | Serving: `staticRouter`, `tryAssets`, cache por archivo (immutable / no-cache), ETag débil + 304, HEAD, `spaFallback` |
+| `stratus/http/assets` | ✅ | Serving: `staticRouter`, `tryAssets`, cache por archivo (immutable / no-cache), ETag débil + 304, HEAD (router + lookup), `spaFallback` |
 | `stratus/http/view` | ✅ | `View`, `document`/`representation`, `Vary` deduplicado, `nosniff`, `viewFaults` |
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | H1/H2 ya no bloquean; H5 sigue bloqueando el azúcar de aridad. La composición HTTP vive en `stratus/http` |
@@ -35,7 +35,7 @@ stratus/
   src/stratus.nim                  # umbrella: import stratus
   src/stratus/http.nim             # umbrella de la capa
   src/stratus/assets.nim           # valor: declarar/leer/hashear (solo std)
-  src/stratus/http/assets.nim      # serving: staticRouter, ETag/304, HEAD
+  src/stratus/http/assets.nim      # serving: staticRouter, ETag/304, tryAssets
   src/stratus/http/view.nim        # View + viewFaults
   src/stratus/http/types.nim       # Headers, Response, Fault, IntoResponse
   src/stratus/http/exchange.nim    # Request, Exchange, FaultRenderer, extractores, costura

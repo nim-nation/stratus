@@ -73,50 +73,51 @@
   must never import them (checked by `check_kernel_independence.sh`);
   `breeze/session_store` is the SQLite adapter.
 
-## Assets y vistas
+## Assets and views
 
-- El valor de assets es `stratus/assets` (solo std:
-  `ci/check_kernel_independence.sh` lo compila con solo `src`). El serving es
-  `stratus/http/assets`. El corte existe para que `folio/site` sea std-only +
-  este módulo: `folio/ci/check_layering.sh` permite exactamente
-  `stratus/assets` y sigue prohibiendo `stratus/http`.
-- `assetsOf` es una lista explícita: archivo faltante = `Result` Err.
-  `assetsIn` es un directorio construido: ausente = vacío (el modo dev).
-  Nunca se escanea por request: se lee una vez al boot.
-- El naming es política, no HTTP: `nmHashed` (folio) da `immutable`;
-  `nmVerbatim` (Vite) da `no-cache` + ETag. La política vive por archivo en
+- The asset value lives in `stratus/assets` (std only:
+  `ci/check_kernel_independence.sh` compiles it with just `src`). Serving is
+  `stratus/http/assets`. The split exists so `folio/site` stays std-only plus
+  this module: `folio/ci/check_layering.sh` allows exactly `stratus/assets`
+  and still forbids `stratus/http`.
+- `assetsOf` is an explicit list: a missing file is a `Result` Err.
+  `assetsIn` is a built directory: absent = empty (dev mode). Never scan per
+  request: it is read once at boot.
+- Naming is policy, not HTTP: `nmHashed` (folio) gives `immutable`;
+  `nmVerbatim` (Vite) gives `no-cache` + ETag. The policy lives per file in
   `Asset.cache`.
-- El ETag es débil (`W/"sha256"`): `Config.compression` puede recodificar el
-  body y un validador fuerte mentiría. El `304` conserva ETag y Cache-Control.
-- `staticRouter` es un grupo montable con una GET por archivo; monta su
-  propio `problemJson()` para que un asset faltante no se renderice como
-  página. Un path no declarado cae al 404 del grupo. Montalo directo
-  (`.mount(staticRouter(a))`), nunca con un prefijo explícito.
-- Un nombre de asset es route-safe (`[A-Za-z0-9._-]`, sin `..`): `assetsOf`
-  falla con un nombre inválido y `assetsIn` omite lo que no cumple, igual
-  que los dotfiles. No hay URL-encoding en el módulo.
-- `tryAssets(x, a)` es la forma express para un adapter: si el path cae bajo
-  el prefijo, responde el archivo (o un `problem+json` 404) y devuelve true;
-  si no, devuelve false y la request sigue.
-- HEAD: si no hay una ruta HEAD exacta, el router re-matchea como GET. El
-  runtime suprime el body y calcula `Content-Length`. Un HEAD de página
-  **ejecuta** el handler (flash y deferred incluidos): es lo que HTTP pide.
-- Una página es un `View` (`document`/`representation`); `x.respond(view)` es
-  el terminal único de folio e Inertia. `intoResponse` fija Content-Type,
-  `Vary` (deduplicado) y `nosniff`; no lleva cache/ETag.
-- `viewFaults(proc (x, f): View)` es el seam de páginas de error; folio y
-  `inertiaFaults` lo usan.
-- `Inertia.ui` es el build que el adapter sirve él mismo
-  (`inertia(ui = "...")`), y el CSS que sirve se linkea solo desde
-  `defaultRoot` (un `withRoot` propio debe iterar `ctx.styles`). Los assets
-  de Inertia no son rutas: no aparecen en el manifest y `/assets/` queda
-  reservado mientras `ui` tenga archivos. El middleware responde los assets
-  antes de `next`: el auth montado dentro no los ve.
-- SPA: `spaFallback(a)` reescribe un 404 **no matcheado** de GET/HEAD con
-  `Accept: text/html` por el índice. Un 404 de una ruta (el router setea
-  `x.matched`), un JSON o un chunk bajo `skip` ("/assets/") conservan su
-  status; el 404 y el 200 reescrito llevan `Vary: Accept`. La revisión
-  pendiente es un terminal de 404 reemplazable (roadmap P1).
+- The ETag is weak (`W/"sha256"`): `Config.compression` may re-encode the
+  body and a strong validator would lie. `304` keeps ETag and Cache-Control.
+- `staticRouter` is a mountable group with one GET per file; it mounts its
+  own `problemJson()` so a missing asset is never rendered as a page. An
+  undeclared path falls to the group's 404. Mount it directly
+  (`.mount(staticRouter(a))`), never with an explicit prefix.
+- An asset name is route-safe (`[A-Za-z0-9._-]`, no `..`): `assetsOf` fails
+  on an invalid name and `assetsIn` skips what does not match, same as
+  dotfiles. There is no URL-encoding in the module.
+- `tryAssets(x, a)` is the express form for an adapter: if the path is under
+  the prefix it answers the file (or a `problem+json` 404) and returns true;
+  otherwise it returns false and the request continues.
+- HEAD: without an exact HEAD route the router re-matches as GET. The runtime
+  suppresses the body and computes `Content-Length`. A page HEAD **runs** the
+  handler (flash and deferred included): that is what HTTP asks for.
+- A page is a `View` (`document`/`representation`); `x.respond(view)` is the
+  single terminal for folio and Inertia. `intoResponse` sets Content-Type,
+  `Vary` (deduped) and `nosniff`; it carries no cache/ETag.
+- `viewFaults(proc (x, f): View)` is the error-page seam; folio and
+  `inertiaFaults` use it.
+- `Inertia.ui` is the build the adapter serves itself
+  (`inertia(ui = "...")`), and the CSS it serves is linked only by
+  `defaultRoot` (a custom `withRoot` must iterate `ctx.styles`). Inertia's
+  assets are not routes: they do not appear in the manifest and `/assets/`
+  is reserved while `ui` has files. The middleware answers assets before
+  `next`: auth mounted inside does not see them.
+- SPA: `spaFallback(a)` rewrites an **unmatched** GET/HEAD 404 with
+  `Accept: text/html` to the index. A route's 404 (the router sets
+  `x.matched`), a JSON call or a chunk under `skip` ("/assets/") keep their
+  status; both the rewritten 200 and the remaining 404 carry
+  `Vary: Accept`. The pending review is a replaceable 404 terminal
+  (roadmap P1).
 ## Inertia (stratus/http/inertia)
 
 - The server half of the Inertia v3 protocol. It speaks HTTP and JSON only;

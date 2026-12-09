@@ -16,9 +16,11 @@ Abrí `/`, `/users/42` o cualquier ruta inventada: todas devuelven el mismo
 `index.html` (la navegación es del cliente). `/assets/app.js` y
 `/assets/app.css` se sirven desde memoria con su Content-Type, cache y ETag.
 
-El fallback mira `Accept`: un browser manda `text/html` y recibe el index;
-`curl http://localhost:18090/` sin header recibe 404 a propósito. Para verlo
-con curl: `curl -H 'Accept: text/html' http://localhost:18090/users/42`.
+El fallback mira `Accept`: un browser manda `text/html` y recibe el index.
+`curl` manda `Accept: */*` (que no incluye `text/html`), así que
+`curl http://localhost:18090/` recibe 404 a propósito: el servidor no puede
+saber que es una navegación. Para verlo con curl:
+`curl -H 'Accept: text/html' http://localhost:18090/users/42`.
 
 ## Las dos piezas
 
@@ -59,5 +61,5 @@ hay un paquete React en el monorepo.
 
 La semántica (índice, assets, ruta de cliente, 404 en JSON, 404 en chunk y
 `304`) está en `tests/test_http_assets.nim`; el ejemplo se compila en
-`ci/check_examples.sh`. No hay un script `.sh` propio: la prueba es
-in-process, como el resto del kernel.
+`ci/check_examples.sh`. No hay un script `.sh` propio: la semántica se
+prueba in-process, así que este ejemplo no agrega otro script de integración.

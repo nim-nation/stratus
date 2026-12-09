@@ -84,8 +84,8 @@ is a problem renderer; do not leak internals in responses.
 
 A page is a `View`: `x.respond(document("<h1>hi</h1>"))` or
 `x.respond(representation(json))`; `withVary`/`withHeader`/`withStatus`
-decorate it and `viewFaults` is the error-page seam. A folio `Doc` is a
-`View` too, so both adapters end in the same verb.
+decorate it and `viewFaults` is the error-page seam. folio converts a `Doc`
+with `view(d)`, so both adapters end in the same verb (`x.respond(doc)`).
 
 Static files are a value read once at boot:
 

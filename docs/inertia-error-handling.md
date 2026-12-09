@@ -97,27 +97,28 @@ bridge.
 
 ### Page responses carry a status
 
-`src/stratus/http/inertia/page.nim` has `pageResponse(ia, x, p, status)` and
-both `respond`/`respondPage` overloads take `status = 200`. The status is preserved for
-the JSON and the HTML representation:
+`src/stratus/http/inertia/page.nim` has `pageView(ia, x, p, status)` as a
+`View`, and both `respond`/`respondPage` overloads take `status = 200`. The
+status is preserved for the JSON and the HTML representation:
 
 ```nim
-proc pageResponse*(ia: Inertia; x: Exchange; p: Page; status = 200): Response =
+proc pageView*(ia: Inertia; x: Exchange; p: Page; status = 200): View =
   let info = requestInfo(x)
   let body = pageJson(ia, x, p, info)
   if info.isInertia:
-    result = json(body, status)
-    result.headers.setHeader("X-Inertia", "true")
+    result = representation(body, status = status)
+      .withHeader("X-Inertia", "true")
+      .withVary("X-Inertia")
   else:
-    result = text(shellHtml(ia, x, p, body), status)
-    result.headers.setHeader("Content-Type", "text/html; charset=utf-8")
-  addVary(result)
+    result = document(shellHtml(ia, x, p, body), status)
+      .withVary("X-Inertia")
 ```
 
-The fault renderer uses `pageResponse` directly; `respond(page)` (alias
-`respondPage`) is the
-exchange-first wrapper around it. `pageResponse` stays in Inertia, not in the
-kernel: the kernel does not know what a page is.
+`pageResponse(ia, x, p, status)` is exactly
+`pageView(...).intoResponse()`, for callers that already hold the adapter.
+The fault renderer builds a `View` through `viewFaults` (the same seam folio
+uses); it does not replace an answered response. All of this lives in
+Inertia, not in the kernel: the kernel does not know what a page is.
 
 ### The adapter names its error component
 
