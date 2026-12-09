@@ -10,7 +10,7 @@
 ##     let p = page("Users/Index")
 ##       .put("users", users)
 ##       .deferred("stats", proc (b: JsonBuilder) = b.put(stats))
-##     x.respondPage(p)
+##     x.respond(p)
 ##
 ## The middleware binds the adapter into the request scope; the handler never
 ## receives it. respondPage(x, ia, p) remains the pure form for tests.

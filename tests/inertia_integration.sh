@@ -179,5 +179,25 @@ echo "$headers" | tr -d '\r' | grep -qi '^content-type: application/problem+json
 echo "$headers" | tr -d '\r' | grep -qi '^x-inertia:' && fail "413 must not be an inertia page"
 grep -q '"title":"Payload Too Large"' "$root/nimcache/inertia-it-413.json" || fail "413 body"
 
-rm -f "$root/nimcache/inertia-it.html" "$root/nimcache/inertia-it.json" "$root/nimcache/inertia-it-500.json" "$root/nimcache/inertia-it-nope.html" "$root/nimcache/inertia-it-413.json"
+# 12. The adapter serves the built UI it was given (skipped in a clean
+# clone: ui/dist is gitignored). The shell links the CSS Vite extracted and
+# /assets/* answers from memory, with the static cache policy.
+if [ -f "$root/examples/inertia/ui/dist/assets/app.js" ]; then
+  headers=$(curl -sS -D - -o "$root/nimcache/inertia-it.js" --max-time 3 "$base/assets/app.js")
+  echo "$headers" | tr -d '\r' | grep -q '^HTTP/1.1 200' || fail "asset status"
+  echo "$headers" | tr -d '\r' | grep -qi '^content-type: text/javascript' || fail "asset type"
+  echo "$headers" | tr -d '\r' | grep -qi '^cache-control: no-cache' || fail "asset cache"
+  echo "$headers" | tr -d '\r' | grep -qi '^etag: W/' || fail "asset etag"
+  cmp -s "$root/nimcache/inertia-it.js" "$root/examples/inertia/ui/dist/assets/app.js" || fail "asset bytes"
+
+  headers=$(curl -sS -D - -o /dev/null --max-time 3 "$base/assets/app.css")
+  echo "$headers" | tr -d '\r' | grep -qi '^content-type: text/css' || fail "css type"
+  grep -q 'href="/assets/app.css"' "$root/nimcache/inertia-it.html" || fail "shell links the css"
+
+  headers=$(curl -sS -D - -o /dev/null --max-time 3 "$base/assets/nope.js")
+  echo "$headers" | tr -d '\r' | grep -q '^HTTP/1.1 404' || fail "unknown asset status"
+  echo "$headers" | tr -d '\r' | grep -qi '^content-type: application/problem+json' || fail "unknown asset type"
+fi
+
+rm -f "$root/nimcache/inertia-it.html" "$root/nimcache/inertia-it.json" "$root/nimcache/inertia-it-500.json" "$root/nimcache/inertia-it-nope.html" "$root/nimcache/inertia-it-413.json" "$root/nimcache/inertia-it.js"
 echo "inertia integration: ok"

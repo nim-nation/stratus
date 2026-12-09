@@ -98,7 +98,7 @@ bridge.
 ### Page responses carry a status
 
 `src/stratus/http/inertia/page.nim` has `pageResponse(ia, x, p, status)` and
-both `respondPage` overloads take `status = 200`. The status is preserved for
+both `respond`/`respondPage` overloads take `status = 200`. The status is preserved for
 the JSON and the HTML representation:
 
 ```nim
@@ -114,7 +114,8 @@ proc pageResponse*(ia: Inertia; x: Exchange; p: Page; status = 200): Response =
   addVary(result)
 ```
 
-The fault renderer uses `pageResponse` directly; `respondPage` is the
+The fault renderer uses `pageResponse` directly; `respond(page)` (alias
+`respondPage`) is the
 exchange-first wrapper around it. `pageResponse` stays in Inertia, not in the
 kernel: the kernel does not know what a page is.
 

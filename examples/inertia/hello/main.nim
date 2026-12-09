@@ -37,7 +37,7 @@ let entry = envString("STRATUS_INERTIA_ENTRY", "/src/views/hello.tsx")
 proc home(x: Exchange) {.passive.} =
   let p = page("Hello")
     .put("message", "A single file, one page object, no templates.")
-  x.respondPage(p)
+  x.respond(p)
 
 # The adapter lives in the middleware closure; the handler never sees it.
 # Built at module level: Nimony 0.6.5 mislowers a local App whose middleware

@@ -16,5 +16,6 @@ cd "$root"
 # full-stack demos; they live in the nim-nation/examples repo (stratus
 # must stay standalone).
 "$nimony" c -o:"$root/nimcache/check-http-features" examples/http-features/main.nim
+"$nimony" c -o:"$root/nimcache/check-static-spa" examples/static-spa/main.nim
 
 echo "examples: ok"

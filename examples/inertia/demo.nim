@@ -74,13 +74,13 @@ proc demoHome*(x: Exchange; message, title: string) =
     p = p.withTitle(title)
   if welcome.len > 0:
     p = p.flash("success", "Welcome, " & welcome & ".")
-  x.respondPage(p)
+  x.respond(p)
 
 proc usersIndex*(x: Exchange) {.passive.} =
   let p = page("Users/Index")
     .put("users", users)
     .always("total", users.len)
-  x.respondPage(p)
+  x.respond(p)
 
 proc usersShow*(x: Exchange) {.passive.} =
   let id = x.get(Path[int](name: "id"))
@@ -95,7 +95,7 @@ proc usersShow*(x: Exchange) {.passive.} =
   if not found:
     x.fail(notFound("user " & $id))
   else:
-    x.respondPage(page("Users/Show").put("user", user))
+    x.respond(page("Users/Show").put("user", user))
 
 proc labsPage*(x: Exchange) {.passive.} =
   ## Client helpers: useProp, useRemember, usePoll, useHttp and Form.
@@ -108,13 +108,13 @@ proc labsPage*(x: Exchange) {.passive.} =
     .withTitle("Labs")
   if sent.len > 0:
     p = p.put("sent", sent)
-  x.respondPage(p)
+  x.respond(p)
 
 proc labsProps*(x: Exchange) {.passive.} =
   ## Server props: optional (WhenVisible) and deferred (Deferred). This page
   ## has no poll on purpose; see docs/inertia.md, "Deferred se vuelve a
   ## diferir", for why that matters.
-  x.respondPage(page("Labs/Props")
+  x.respond(page("Labs/Props")
     .put("message", "Props page")
     .put("servedTick", nextServerTick())
     .optional("lazy", "Loaded only when visible")
@@ -152,13 +152,13 @@ proc feedIndex*(x: Exchange) {.passive.} =
     current = 1
   let previous = if current > 1: current - 1 else: -1
   let next = if current < 5: current + 1 else: -1
-  x.respondPage(page("Feed")
+  x.respond(page("Feed")
     .scroll("posts", %*{"data": feedPage(current)},
       scrollMeta("page", current, previous, next), matchOn = "id")
     .withTitle("Feed"))
 
 proc subscribeForm*(x: Exchange) {.passive.} =
-  x.respondPage(page("Subscribe").put("plans", @["Free", "Pro"]))
+  x.respond(page("Subscribe").put("plans", @["Free", "Pro"]))
 
 proc subscribe*(x: Exchange) {.passive.} =
   var doc = parseJson(x.get(Body()))
@@ -175,7 +175,7 @@ proc subscribe*(x: Exchange) {.passive.} =
   if ok:
     x.respond(redirect("/?welcome=" & encodeUrl(name)))
   else:
-    x.respondPage(p)
+    x.respond(p)
 
 proc demoDenied*(x: Exchange) {.passive.} =
   ## A page-level 403: the error bridge renders it as the Error component.

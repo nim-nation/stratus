@@ -6,6 +6,7 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 nimony=${NIMONY:-nimony}
+cd "$root"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/stratus-kernel.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
@@ -40,7 +41,7 @@ if [ "$(tail -n 1 "$tmp/out")" != "500" ]; then
   exit 1
 fi
 
-for f in types exchange router json middleware; do
+for f in types exchange router json middleware assets view; do
   if grep -nE '^[[:space:]]*(import|export).*inertia' "$root/src/stratus/http/$f.nim" >/dev/null 2>&1; then
     echo "kernel-independence: FAIL (kernel module $f.nim imports inertia)"
     exit 1
@@ -73,6 +74,30 @@ fi
 if grep -rnE '^[[:space:]]*(import|export).*loam' "$root/src/stratus" >/dev/null 2>&1; then
   echo "kernel-independence: FAIL (stratus imports loam)"
   grep -rnE '^[[:space:]]*(import|export).*loam' "$root/src/stratus" | head -10
+  exit 1
+fi
+
+# The asset value is std only. A program that imports it must compile with
+# just src: no vessel, no jot, no HTTP kernel. This is what lets folio/site
+# depend on it without losing its framework-free manifest.
+cat > "$tmp/assets.nim" <<'EOF'
+import std/[syncio, result]
+import stratus/assets
+
+let a = case assetsOf("tests/static", ["site.css"])
+  of Ok(x): x
+  of Err(e): quit("load failed: " & $e)
+echo a.count
+EOF
+
+if ! "$nimony" c -r -p:"$root/src" "$tmp/assets.nim" >"$tmp/assets.out" 2>&1; then
+  echo "kernel-independence: FAIL (stratus/assets needs more than src)"
+  cat "$tmp/assets.out"
+  exit 1
+fi
+if [ "$(tail -n 1 "$tmp/assets.out")" != "1" ]; then
+  echo "kernel-independence: FAIL (stratus/assets did not load the fixture)"
+  cat "$tmp/assets.out"
   exit 1
 fi
 

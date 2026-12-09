@@ -80,6 +80,29 @@ Faults are values: `invalid`, `unauthenticated`, `notFound`, `internal` and
 friends carry status and detail. The detail stays in the log when the renderer
 is a problem renderer; do not leak internals in responses.
 
+## Pages and static assets
+
+A page is a `View`: `x.respond(document("<h1>hi</h1>"))` or
+`x.respond(representation(json))`; `withVary`/`withHeader`/`withStatus`
+decorate it and `viewFaults` is the error-page seam. A folio `Doc` is a
+`View` too, so both adapters end in the same verb.
+
+Static files are a value read once at boot:
+
+```nim
+let built = assetsIn("ui-dist/assets")      # absent dir = dev (empty)
+let app = stratus(newGraph()).mount(staticRouter(built))
+```
+
+`assetsOf(dir, ["site.css"])` is the strict, explicit list (a missing file is
+an `Err`); `assetsIn` is a built directory, served with `no-cache` + weak
+ETag, or `immutable` when the name carries the hash (`nmHashed`). A missing
+asset is `problem+json`, never an HTML page. `tryAssets(x, a)` is the
+express-style lookup an adapter uses. An SPA adds
+`.around(spaFallback(site))`: an unmatched GET/HEAD navigation gets
+`index.html`, while chunks, JSON and answered 404s keep their status.
+See `examples/static-spa/`.
+
 ## Inertia
 
 `stratus/http/inertia` serves Inertia v3 pages (`X-Inertia`, version

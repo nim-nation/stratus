@@ -28,6 +28,8 @@ p99 0.80 ms, 8.4 MB RSS. Detalle en [one-core.md](one-core.md).
 | **P1** | `RouteDef.render` | [router.md](router.md) | Pendiente; 3/10 con Inertia como único renderer |
 | **P1** | Límite por extractor (`Body.limit`) | [http-reference.md](../http-reference.md) | Pendiente; necesita API `Result` |
 | **P1** | Helpers de middleware (`requestId`, `responseHeader`, CORS, timing) | [middleware.md](middleware.md) | `requestId` implementado; el resto pendiente |
+| **P1** | Terminal de 404 reemplazable (SPA / 404 propio) | [router.md](router.md) | Pendiente; hoy `spaFallback` usa un middleware |
+| **P2** | Manifiesto/plugin de Vite para assets hasheados | [vite-assets.md](vite-assets.md) | Diferido; `ui` + ETag alcanza por ahora |
 | **P2** | Logging por request desde workers | [observability.md](observability.md) | Pendiente |
 | **P3** | Re-perfilar y atacar headers/alloc | [parser-serializer.md](parser-serializer.md), [headers.md](headers.md) | Pendiente |
 | **P3** | ioring: fstat por op, re-arm por op, delivery inline | [one-core.md](one-core.md) | Análisis; upstream/fork pendiente |

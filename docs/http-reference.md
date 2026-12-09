@@ -15,12 +15,14 @@ documentación, no documentación.
 - Los valores son valores: `Request`, `Response`, `Fault`, `Page`.
 - Un handler no devuelve nada: escribe en el `Exchange`.
 - Un solo terminal por handler: `respond`, `respondJson`, `respondPage` o
-  `fail`. La primera respuesta gana; una segunda se ignora.
+  `fail`. `x.respond(view)` y `x.respond(page)` son el mismo verbo para una
+  vista; `respondPage` queda como alias. La primera respuesta gana; una
+  segunda se ignora.
 - La representación de un `Fault` se elige **montando** un `FaultRenderer`,
   no mirando el estilo de la app.
 - El kernel no conoce Inertia, jot, SQL ni el cliente. `stratus/http` es el
-  umbrella de la capa; los módulos `types`, `exchange`, `json`, `middleware`
-  y `router` son el kernel y compilan sin Inertia ni `glyph`
+  umbrella de la capa; los módulos `types`, `exchange`, `json`, `middleware`,
+  `router`, `assets` y `view` son el kernel y compilan sin Inertia ni `glyph`
   (`ci/check_kernel_independence.sh`). El middleware de request ids es un
   módulo de la capa (`stratus/http/requestid`) y sí usa `glyph`.
 
@@ -169,6 +171,36 @@ x.respond(UserDto(id: 7, name: "Ada"))
 - No lo uses para mapear errores de DB: eso es Breeze (`toFault`).
 - No metas lógica de request en `intoResponse`: no recibe el `Exchange`.
 
+## Vistas
+
+Una página es un `View`: los bytes, su media type y los headers de
+negociación. `Response` es lo que va al socket; `View` es lo que la página
+es. folio produce uno desde un `Doc` y el adapter de Inertia desde un
+`Page`; los dos terminan en el mismo verbo, `x.respond(view)`.
+
+```nim
+proc home(x: Exchange) {.passive.} =
+  x.respond(document("<h1>Hola</h1>"))
+
+proc api(x: Exchange) {.passive.} =
+  x.respond(representation("{\"ok\":true}").withVary("Accept"))
+```
+
+- `document(html, status)` es la representación HTML;
+  `representation(body, status)` es la de máquina (JSON). El productor
+  decide cuál quiere la request: no hay un segundo verbo para "dinámico".
+- `withVary(token)` declara la cabecera de negociación; `intoResponse`
+  deduplica los tokens y es el único lugar donde una página fija
+  `Content-Type`, `Vary` y `X-Content-Type-Options: nosniff`.
+- `viewFaults(proc (x, f): View)` es el seam único de páginas de error: un
+  404 de folio y la página `Error` de Inertia son el mismo `View`.
+- `View` no lleva cache ni ETag: sin `Exchange` no hay 304. El cache vive
+  donde hay bytes (ver Assets estáticos).
+- El ejemplo compilado es `tests/test_view.nim`.
+
+Cuándo no: no envuelvas un `Response` ya construido en un `View`; el
+`Response` es el terminal de bajo nivel.
+
 ## Exchange y Request
 
 ```nim
@@ -189,6 +221,7 @@ let raw = x.queryParam("q")
 | Body | `x.bodyText()` / `x.get(Body())` | el límite real es `Config.bodyLimit` |
 | Método | `x.methodName()` | materializa el string solo si hace falta |
 | ¿Respondido? | `x.isAnswered` | un middleware lo usa para no pisar |
+| ¿Ruta matcheada? | `x.matched` | el router la setea; un 404 de handler no es un path sin ruta |
 | Request id | `requestId(x)` | vacío si `requestIdMiddleware` no está montado |
 
 `Body.limit` está reservado: hoy no se aplica. El servidor lee con
@@ -224,6 +257,8 @@ x.respond(err[int, Fault](notFound("x")))  # Result Err -> fail
 x.respondJson(dto)                    # std/json
 x.respondJson(ok[dto, Fault](dto))    # Result-aware JSON
 x.fail(forbidden("nope"))             # Fault -> renderer montado
+x.respond(document("<h1>ok</h1>"))    # una página (View)
+x.respond(page("Home").put("n", 1))   # Inertia: lee el adapter del scope
 ```
 
 - `respond`/`respondJson`/`fail` escriben una sola vez. Si el exchange ya
@@ -306,6 +341,70 @@ Cuándo no:
   de formato, usá un subgrupo. El caso por ruta está especificado como
   follow-up en [enhancements/router.md](enhancements/router.md).
 - No metas lógica de request en el composition root.
+
+## Assets estáticos
+
+`stratus/assets` es el valor (solo std): declara archivos, los lee al boot,
+los hashea y produce la única URL pública. `stratus/http/assets` los sirve:
+`Content-Type` por extensión, política de cache y ETag. Un grupo con una GET
+por archivo, nunca un handler raíz. Montalo directo
+(`.mount(staticRouter(a))`): un prefijo explícito movería las rutas y las
+URLs de `url` dejarían de resolver.
+
+```nim
+let built = assetsIn("ui-dist/assets")        # el build de Vite, verbatim
+let app = stratus(newGraph()).mount(staticRouter(built))
+```
+
+| Declaración | URL | Cache |
+|---|---|---|
+| `assetsOf(dir, names)` | `/assets/site-3f9a1c2b.css` | `immutable` |
+| `assetsIn(dir)` | `/assets/app.js` | `no-cache` + ETag |
+
+- `assetsOf` es una lista explícita: un archivo faltante es `Result` Err.
+  `assetsIn` es un directorio construido: ausente es un mount vacío (el
+  modo dev, donde el bundler sirve), y por eso el mismo binario sirve el
+  bundle y Vite sirve en desarrollo.
+- Un nombre de asset es relativo y route-safe: `[A-Za-z0-9._-]`, sin
+  segmentos vacíos ni `..`. `assetsOf` falla con un nombre inválido;
+  `assetsIn` **omite** lo que no cumple y los dotfiles/dot-dirs
+  (`.vite/`, `.DS_Store`), así que `icon@2x.png` o un nombre con espacios
+  no se publican. Renombrá el archivo; no hay URL-encoding en este módulo.
+- `staticRouter(dir)` es un atajo de composición: si el directorio existe
+  pero no se puede recorrer, monta vacío. Cuando el error importa, usá
+  `assetsIn` y manejá el `Err` explícitamente (como `examples/static-spa`).
+- `assetUrl`/`url` son el único productor de la ruta pública; el writer de
+  folio y el router no pueden discrepar. Una lista explícita es un contrato;
+  un directorio es un modo.
+- El ETag es **débil** (`W/"sha256"`): con `Config.compression` el body puede
+  recodificarse y un validador fuerte mentiría. `304` conserva ETag y
+  Cache-Control.
+- `tryAssets(x, a)` es la forma express: si el path cae bajo el prefijo,
+  responde el archivo o un `problem+json` 404 y devuelve `true`; si no, la
+  request sigue. El adapter de Inertia la usa para su propio build
+  (`inertia(ui = "ui-dist/assets")`).
+- HEAD cae a la GET cuando no hay una ruta HEAD explícita: el runtime ya
+  suprime el body y calcula `Content-Length`.
+- Un asset no declarado nunca llega a un handler: cae al 404 del grupo de
+  assets. El grupo monta `problemJson`, así que un `.js` faltante no se
+  renderiza como página (los paths fuera del prefijo siguen su curso).
+- `spaFallback(a)` es la política de una SPA: reescribe un 404 **no
+  matcheado** (`x.matched == false`) de un GET/HEAD que acepta HTML con el
+  índice declarado. Un 404 que respondió una ruta, un JSON y un chunk
+  faltante bajo `skip` (default `/assets/`, el namespace del build)
+  conservan su 404. La respuesta reescrita lleva `Vary: Accept`; el 404 que
+  queda también, porque la misma URL puede responder el índice. El ejemplo
+  compilado es `examples/static-spa/`.
+- El CSS que el adapter sirve se linkea desde el shell por defecto (un
+  `withRoot` propio tiene que iterar `ctx.styles`): Vite extrae el CSS y el
+  shell es el único HTML que existe.
+- Los ejemplos compilados son `tests/test_http_assets.nim`,
+  `tests/test_inertia_ui.nim` y `examples/static-spa/`.
+
+Cuándo no: no sirvas desde disco por request ni escanees en cada visita;
+`assetsIn` lee una vez al boot. Un asset que cambia en caliente es un
+reinicio. Para nombres hasheados y resolución de entry/CSS desde un build de
+Vite, ver [enhancements/vite-assets.md](enhancements/vite-assets.md).
 
 ## Middleware
 

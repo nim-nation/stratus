@@ -26,7 +26,7 @@ export default function Hello(props: HelloProps): JSX.Element {
           <article class="card">
             <h2>The server</h2>
             <pre class="code">{`proc home(x: Exchange) {.passive.} =
-  x.respondPage(page("Hello")
+  x.respond(page("Hello")
     .put("message", "A single file."))`}</pre>
             <p class="hint">
               One handler answers both the first HTML paint and an Inertia JSON visit.

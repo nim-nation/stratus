@@ -153,6 +153,44 @@ let app = stratus(g)
   nombre, se reutiliza y se anida. No uses `mount("/", ...)` para dar
   middleware a una ruta; usá `RouteDef` o un grupo.
 
+## Assets y SPA
+
+Los archivos estáticos son un valor, no un handler raíz: se leen una vez al
+boot y se montan como grupo.
+
+```nim
+let site = assetsIn("dist/assets")       # build de Vite (verbatim)
+let app = stratus(g).mount(staticRouter(site))
+```
+
+- `assetsOf(dir, names)` para una lista explícita (falta un archivo = `Err`
+  al arrancar); `assetsIn(dir)` para un directorio construido (ausente =
+  vacío, el modo dev). El naming decide el cache: `nmHashed` → immutable,
+  `nmVerbatim` → `no-cache` + ETag.
+- No declares una ruta comodín para assets: `staticRouter` registra una GET
+  por archivo y su 404 es `problem+json`, así un chunk faltante no se
+  renderiza como página.
+- Una SPA agrega la política de navegación, no un segundo router:
+
+```nim
+let dist = case assetsIn("dist", prefix = "/")
+  of Ok(a): a
+  of Err(e):
+    echo "assets: ", $e
+    quit(1)
+
+let app = stratus(g)
+  .around(spaFallback(dist))             # 404 + Accept html -> index
+  .mount(staticRouter(dist))
+```
+
+  `spaFallback` reescribe sólo un 404 **no matcheado**; un 404 de una ruta,
+  un JSON o un archivo bajo `skip` ("/assets/") conservan su status. El
+  ejemplo compilado es `examples/static-spa/`.
+- En Inertia no se declara nada: `inertia(ui = "ui-dist/assets")` sirve el
+  build y linkea su CSS desde el shell por defecto (ver
+  [inertia.md](inertia.md)).
+
 ## Terminales
 
 - `x.respondJson(Result[T, DbError])`: Breeze aplica la política
@@ -160,10 +198,13 @@ let app = stratus(g)
 - `x.respondJson(result.toFault())`: la traducción del error es visible.
 - `x.respond(Result[T, Fault])`: respuesta no JSON.
 - `x.respond(value)`: respuesta directa sin `Result`.
-- `x.respondPage(p)`: la página lee el adapter que `inertiaMiddleware` bindeó
-  en el scope de la request. `respondPage(x, ia, p)` es la forma pura para
-  tests. Un fault bajo el middleware se renderiza como la página `Error` con
-  el status real.
+- `x.respond(view)`: una página como `View`; es el terminal único de vistas,
+  venga de folio (`Doc`) o de Inertia. `document` es la representación HTML,
+  `representation` la de máquina; el productor elige.
+- `x.respond(p)`: Inertia. La página lee el adapter que `inertiaMiddleware`
+  bindeó en el scope de la request. `respondPage(p)` es el alias y
+  `respondPage(x, ia, p)` la forma pura para tests. Un fault bajo el
+  middleware se renderiza como la página `Error` con el status real.
 - `x.fail(f)`: el `FaultRenderer` montado recibe la request
   (`render(x, f)`); `problemJson` la ignora. Un `.render(...)` explícito de
   un subárbol no se pisa desde un middleware de fallback. Los renderers por
@@ -183,7 +224,10 @@ let app = stratus(g)
 | `findOne`/`findAll` | `siphon` |
 | `%*`/`JsonBuilder`/`JsonWriter` | `jot` |
 | `LocalKey`/`bindLocal`/`local` (contexto por request) | `vessel` |
-| `page`/`respondPage`/`inertia` | `stratus/http/inertia` |
+| `View`/`document`/`representation`/`viewFaults` | `stratus/http/view` |
+| `assetsOf`/`assetsIn`/`url` (valor, solo std) | `stratus/assets` |
+| `staticRouter`/`assetHandler`/`tryAssets` (serving) | `stratus/http/assets` |
+| `page`/`respond(page)`/`respondPage`/`inertia` | `stratus/http/inertia` |
 | `requestIdMiddleware`/`requestId(x)` | `stratus/http/requestid` (usa `glyph`) |
 | `cookies(x)`/`setCookie`/CSRF | `anchor` |
 | `withSessions`/`sessionOf` | `helm` |

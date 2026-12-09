@@ -49,6 +49,10 @@ type
     resume*: Continuation
     pending*: Response
     answered*: bool
+    matched*: bool
+      ## True when the router matched a route (even if the handler answered
+      ## a 404). False for an unmatched path, so a fallback can tell the
+      ## router's 404 from one a handler chose.
     renderer*: FaultRenderer
     rendererSet*: bool
       ## True when this request's route or subtree mounted its own renderer.

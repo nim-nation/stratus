@@ -2,7 +2,7 @@
 ##
 ## The config is a plain value, not a graph entry. The middleware captures it
 ## at seal() and binds it into the request scope; the page terminal reads it
-## from there. Handlers never receive the adapter: x.respondPage(p) is enough.
+## from there. Handlers never receive the adapter: x.respond(p) is enough.
 ##
 ## The binding is vessel's LocalKey, the same mechanism a request would use
 ## for the current user or tenant. It is context, not a service.
@@ -11,8 +11,9 @@
 ## (static SSR) plugs in by rendering the same RootContext; the adapter never
 ## knows what produced the shell.
 
-import std/[strutils]
+import std/[strutils, result]
 import vessel
+import ../assets
 import ../exchange
 import jot
 import ./props
@@ -26,6 +27,8 @@ type
     url*: string
     pageJson*: string
     nonce*: string
+    styles*: seq[string]
+      ## Stylesheets the shell links, in order (the CSS the adapter serves).
 
   RootRenderer* = proc (ctx: RootContext): string {.closure.}
 
@@ -60,6 +63,10 @@ type
     entry*: string
     nonce*: string
     root*: RootTemplate
+    ui*: Assets
+      ## The built UI the adapter serves itself. Empty in dev (Vite serves).
+    styles*: seq[string]
+      ## The CSS of the served build (plus any explicit stylesheet).
     shared*: seq[SharedProp]
     errorComponent*: string
       ## The component a fault renders as a page. Empty disables the bridge
@@ -116,8 +123,13 @@ proc defaultRoot*(): RootTemplate =
       "<head>\n" &
       "  <meta charset=\"utf-8\">\n" &
       "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" &
-      "  <title>" & escapeHtml(ctx.title) & "</title>\n" &
-      "</head>\n" &
+      "  <title>" & escapeHtml(ctx.title) & "</title>\n"
+    var i = 0
+    while i < ctx.styles.len:
+      result.add "  <link rel=\"stylesheet\" href=\"" &
+        escapeHtml(ctx.styles[i]) & "\">\n"
+      inc i
+    result.add "</head>\n" &
       "<body>\n" &
       "  <script data-page=\"" & escapeHtml(ctx.id) &
         "\" type=\"application/json\"" & nonceAttr & ">" & ctx.pageJson &
@@ -139,30 +151,58 @@ proc noHistory(x: Exchange; p: Page) {.closure.} =
 
 # ---------------------------------------------------------------- acceptor --
 
+proc addStyle(links: var seq[string]; href: string) =
+  ## The build's CSS comes first; an explicit stylesheet never repeats one.
+  for s in links:
+    if s == href:
+      return
+  links.add href
+
 proc inertia*(version = ""; title = ""; id = "app";
               entry = "/src/views/app.tsx";
               shared: seq[SharedProp] = @[];
               errorComponent = "Error";
               nonce = "";
               encryptHistory = false;
-              preserveBigIntegers = false): Inertia =
+              preserveBigIntegers = false;
+              ui = "";
+              styles: seq[string] = @[]): Inertia =
   ## Build the adapter.
   ## - version: the asset version the client echoes in X-Inertia-Version.
   ##   Empty disables the 409 handshake (fine for tests, not for assets).
   ## - title: the HTML <title> fallback when a page has no withTitle().
   ## - id: the mount element id used by the shell and the client.
-  ## - entry: the module Vite serves; the server only writes the tag.
+  ## - entry: the module Vite serves (dev) or the built one (bundle).
   ## - shared: props every page carries (auth, app name, ...).
   ## - errorComponent: the component a fault renders as. Empty disables the
   ##   Inertia error-page bridge and leaves the subtree renderer in charge.
   ## - nonce: CSP nonce for the page script and the entry module.
   ## - encryptHistory/preserveBigIntegers: page defaults.
+  ## - ui: the built Vite directory the adapter serves itself, e.g.
+  ##   "ui-dist/assets". Absent means "the bundler serves it" (dev), so it
+  ##   loads as an empty set instead of failing. The CSS it serves is linked
+  ##   by the default shell: Vite extracts it and has no HTML to put it in.
+  ## - styles: extra stylesheets, appended after the build's own.
   ## The default shell is defaultRoot(); replace it with withRoot().
+  var build = Assets(items: @[], prefix: "/assets/", naming: nmVerbatim)
+  if ui.len > 0:
+    case assetsIn(ui, prefix = "/assets/", naming = nmVerbatim)
+    of Ok(a):
+      build = a
+    of Err(e):
+      discard   # a broken build dir is a deployment bug, not a page bug
+  var links: seq[string] = @[]
+  let built = build.stylesheets()
+  for s in built:
+    addStyle(links, s)
+  for s in styles:
+    addStyle(links, s)
   result = Inertia(version: version, title: title, id: id, entry: entry,
                    nonce: nonce, root: defaultRoot(), shared: shared,
                    errorComponent: errorComponent,
                    encryptHistory: encryptHistory,
                    preserveBigIntegers: preserveBigIntegers,
+                   ui: build, styles: links,
                    flashProvider: noFlash, errorsProvider: noErrors,
                    historyProvider: noHistory)
 

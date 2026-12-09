@@ -207,11 +207,19 @@ proc sameShape(a, b: seq[string]): bool =
 proc tagOf(meth: string): TagId =
   case meth
   of "GET": result = tag(mGet)
+  of "HEAD": result = tag(mHead)
   of "POST": result = tag(mPost)
   of "PUT": result = tag(mPut)
   of "DELETE": result = tag(mDelete)
   of "PATCH": result = tag(mPatch)
   else: result = TagId(0'u32)
+
+proc isHeadRequest(mt: TagId; meth: string): bool =
+  ## The runtime carries the tag; a test carries the string. Either one.
+  if mt.uint32 != 0'u32:
+    result = mt == tag(mHead)
+  else:
+    result = toUpperAscii(meth) == "HEAD"
 
 proc sameMethod(a, b: TagId; methA, methB: string): bool =
   # The TagId is the fast path; string fallback for tests and unknown verbs.
@@ -690,9 +698,12 @@ proc findChild(s: Sealed; ni: int; path: string; a, b: int): int =
       lo = mid + 1
   result = -1
 
-proc matchTrie(s: Sealed; ni: int; path: string; pos: int; x: Exchange): int =
+proc matchTrie(s: Sealed; ni: int; path: string; pos: int;
+               mt: TagId; meth: string): int =
   ## DFS with backtracking: static children first, then :param. Depth fixes
   ## the path offset, so every trie node is visited at most once per request.
+  ## The method is a parameter, not the exchange's: a HEAD can be re-matched
+  ## as GET without touching the request the handler sees.
   var p = pos
   while p < path.len and path[p] == '/':
     inc p
@@ -701,7 +712,7 @@ proc matchTrie(s: Sealed; ni: int; path: string; pos: int; x: Exchange): int =
     while i < s.trie[ni].routes.len:
       let ri = s.trie[ni].routes[i]
       let rt = s.routes[ri]
-      if sameMethod(rt.methodTag, x.req.methodTag, rt.meth, x.req.meth):
+      if sameMethod(rt.methodTag, mt, rt.meth, meth):
         return ri
       inc i
     return -1
@@ -710,11 +721,11 @@ proc matchTrie(s: Sealed; ni: int; path: string; pos: int; x: Exchange): int =
     inc p
   let ci = findChild(s, ni, path, start, p)
   if ci >= 0:
-    let hit = matchTrie(s, s.trie[ni].children[ci][1], path, p, x)
+    let hit = matchTrie(s, s.trie[ni].children[ci][1], path, p, mt, meth)
     if hit >= 0:
       return hit
   if s.trie[ni].param >= 0:
-    return matchTrie(s, s.trie[ni].param, path, p, x)
+    return matchTrie(s, s.trie[ni].param, path, p, mt, meth)
   result = -1
 
 proc fallbackIndex(s: Sealed; path: string): int =
@@ -737,7 +748,13 @@ proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
   ## Match and run the route (or the owning subtree's 404 chain). The
   ## renderer travels with the route/prefix; a middleware bridge installed
   ## earlier only replaces the default (rendererSet guards it).
-  let idx = s.matchTrie(0, x.req.path, 0, x)
+  ## HEAD answers the headers a GET would have sent. The runtime already
+  ## suppresses the body and fills Content-Length from it; the router only
+  ## has to reach the same route. An explicit HEAD route wins (first pass);
+  ## only when nothing matched is the request re-matched as GET.
+  var idx = s.matchTrie(0, x.req.path, 0, x.req.methodTag, x.req.meth)
+  if idx < 0 and isHeadRequest(x.req.methodTag, x.req.meth):
+    idx = s.matchTrie(0, x.req.path, 0, tag(mGet), "GET")
   if idx < 0:
     # Route the 404 through the owning subtree's chain: around/onResponse,
     # CORS, logging and security headers must see it too.
@@ -748,6 +765,7 @@ proc dispatch*(s: Sealed; x: Exchange) {.passive.} =
     s.fallbacks[fi][3](x)
     return
 
+  x.matched = true
   let rt = s.routes[idx]
   # The trie already matched the shape; this pass only extracts :param values.
   var params: seq[(string, string)] = @[]

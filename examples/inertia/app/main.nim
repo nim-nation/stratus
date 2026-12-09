@@ -57,7 +57,8 @@ let app = stratus(newGraph())
     version = "1",
     title = "Nimony × drift",
     entry = entry,
-    shared = demoShared)))
+    shared = demoShared,
+    ui = "examples/inertia/ui/dist/assets")))
   .mount(demoRoutes(home))
 
 proc main() {.passive, raises.} =

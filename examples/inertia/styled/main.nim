@@ -30,6 +30,12 @@ proc envPort(name: string, fallback: uint16): uint16 =
     echo "invalid ", name, ": ", v
     quit(1)
 
+proc envString(name: string; fallback: string): string =
+  let v = getEnv(name)
+  if v.len == 0: fallback else: v
+
+let entry = envString("STRATUS_INERTIA_ENTRY", "/src/views/app.tsx")
+
 proc paperShell(): RootTemplate =
   result = rootTemplate(proc (ctx: RootContext): string {.closure.} =
     result = "<!doctype html>\n" &
@@ -38,8 +44,13 @@ proc paperShell(): RootTemplate =
       "  <meta charset=\"utf-8\">\n" &
       "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" &
       "  <meta name=\"theme-color\" content=\"#f6f2ea\">\n" &
-      "  <title>" & escapeHtml(ctx.title) & "</title>\n" &
-      "</head>\n" &
+      "  <title>" & escapeHtml(ctx.title) & "</title>\n"
+    var i = 0
+    while i < ctx.styles.len:
+      result.add "  <link rel=\"stylesheet\" href=\"" &
+        escapeHtml(ctx.styles[i]) & "\">\n"
+      inc i
+    result.add "</head>\n" &
       "<body class=\"paper\">\n" &
       "  <div class=\"ribbon\">custom RootTemplate · static SSR lands here</div>\n" &
       "  <script data-page=\"" & ctx.id & "\" type=\"application/json\">" &
@@ -57,7 +68,9 @@ let app = stratus(newGraph())
   .around(inertiaMiddleware(inertia(
     version = "1",
     title = "Paper",
-    shared = demoShared).withRoot(paperShell())))
+    entry = entry,
+    shared = demoShared,
+    ui = "examples/inertia/ui/dist/assets").withRoot(paperShell())))
   .mount(demoRoutes(home))
 
 proc main() {.passive, raises.} =

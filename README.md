@@ -13,11 +13,14 @@ con una frontera interna; el DI vive en **`vessel`**, el paquete standalone.
 |---|---|---|
 | `vessel` | ✅ M0 | DI standalone: `Key[T]` opaca, `Singleton`/`Scoped`/`Transient`, `LocalKey[T]` para contexto por request, `child`, `override`, `seal()` con ciclos y claves faltantes |
 | `stratus/http` | ✅ M1/M2 | `Response` (bytes/stream; upgrade reservado), `Fault` + `FaultRenderer` (valor), `problemJson` (RFC 9457), `IntoResponse`, `respond(Result)`, `respondJson(Result)`, router con params, `group` + `mount` (prefijos que componen), manifest, middleware/renderer heredados por subárbol y middleware por ruta, request ids v7 (`requestIdMiddleware`); `seal()` detecta ciclos y duplicados por forma |
-| `stratus/http/inertia` | ✅ M4 | Servidor Inertia v3: página inicial, `X-Inertia`, 409 de versión, redirects normalizados, partial reloads, shared/once/deferred/merge, scroll y live metadata, historial y páginas de error (`Error` con el status real) |
+| `stratus/http/inertia` | ✅ M4 | Servidor Inertia v3: página inicial, `X-Inertia`, 409 de versión, redirects normalizados, partial reloads, shared/once/deferred/merge, scroll y live metadata, historial y páginas de error (`Error` con el status real); sirve su propio build (`ui`) y linkea su CSS |
+| `stratus/assets` | ✅ | Archivos declarados: `assetsOf` (lista explícita), `assetsIn` (directorio construido), sha256, naming hashed/verbatim, MIME. Solo std |
+| `stratus/http/assets` | ✅ | Serving: `staticRouter`, `tryAssets`, cache por archivo (immutable / no-cache), ETag débil + 304, HEAD, `spaFallback` |
+| `stratus/http/view` | ✅ | `View`, `document`/`representation`, `Vary` deduplicado, `nosniff`, `viewFaults` |
 | `stratus/serve` | ✅ M1 | `initIoRing` + `initPool` + accept loop + una tarea no-raising por conexión, body limit → 413 |
 | `stratus/kit` | ⏸ M3 | H1/H2 ya no bloquean; H5 sigue bloqueando el azúcar de aridad. La composición HTTP vive en `stratus/http` |
 
-Tests: **576 checks unitarios** en 29 archivos + integración real con `curl`
+Tests: **891 checks unitarios** en 36 archivos + integración real con `curl`
 (router, features HTTP e Inertia). El DI tiene **69 checks** en `vessel/tests`.
 Benchmarks comparativos en [benchmarks/](benchmarks/) (stratus vs axum, go,
 express, elysia y fastapi).
@@ -31,6 +34,9 @@ stratus/
   nimony.paths                     # src + ../vessel/src + ../jot/src + ../glyph/src
   src/stratus.nim                  # umbrella: import stratus
   src/stratus/http.nim             # umbrella de la capa
+  src/stratus/assets.nim           # valor: declarar/leer/hashear (solo std)
+  src/stratus/http/assets.nim      # serving: staticRouter, ETag/304, HEAD
+  src/stratus/http/view.nim        # View + viewFaults
   src/stratus/http/types.nim       # Headers, Response, Fault, IntoResponse
   src/stratus/http/exchange.nim    # Request, Exchange, FaultRenderer, extractores, costura
   src/stratus/http/json.nim        # respondJson + respondJson(Result)
@@ -45,6 +51,7 @@ stratus/
           check_kernel_independence.sh, check_examples.sh, check.sh
   examples/hello/main.nim
   examples/http-features/main.nim
+  examples/static-spa/            # SPA: build + fallback al índice
   examples/inertia/{hello,styled,app,live,session}/
   examples/inertia/ui/             # Solid 2 + drift
   docs/backend-design.md
@@ -332,7 +339,7 @@ proc users(x: Exchange) {.passive.} =
   let p = page("Users/Index")
     .put("users", users)
     .deferred("stats", statsWriter)
-  x.respondPage(p)
+  x.respond(p)
 
 let web = group("")          # root group, no prefix
   .get("/users", users)
@@ -344,9 +351,10 @@ let app = stratus(g)
 ```
 
 El middleware bindea el adapter en el scope de la request y monta el
-handshake de versión y el `Vary`. `x.respondPage(p)` elige HTML
+handshake de versión y el `Vary`. `x.respond(p)` elige HTML
 (navegación) o JSON (visita Inertia) con el mismo page object;
-`respondPage(x, ia, p)` queda como forma pura para tests.
+`respondPage(p)` queda como alias y `respondPage(x, ia, p)` como forma
+pura para tests.
 
 Un `Fault` bajo el middleware se renderiza como el componente `Error` con el
 status real (404/403/500), así que el cliente no abre su modal de diagnóstico;

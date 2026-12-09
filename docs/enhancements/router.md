@@ -92,6 +92,22 @@ Lectura:
 
 ## Pendiente
 
+0. **Terminal de 404 reemplazable (SPA / 404 propio).** Hoy el 404 de un
+   prefijo es fijo: `fallbacks[fi][3]` renderiza el fault. Una SPA necesita
+   que "no matcheó nada" pueda responder 200 con su índice, y una app
+   necesita un 404 propio sin montar un middleware.
+   - API prevista: `Router.fallback(h)` reemplaza el handler de 404 del
+     prefijo (el renderer queda para `fail`). El handler corre después de
+     la cadena `around`/`onResponse` del subárbol y antes de nada más; puede
+     responder 200, 404 o llamar `x.fail`.
+   - Alternativa "más Express": `get("*", h)` (catch-all) en el trie. Toca
+     `matchTrie` (precedencia después de estático y `:param`) y compite con
+     el 404 del prefijo; el terminal es más chico y sirve también para un
+     404 HTML propio.
+   - Mientras tanto: `spaFallback(a; skip = "/assets/")` reescribe un 404
+     **no matcheado** (`x.matched`) que acepta HTML. Funciona, pero se lee
+     como fontanería; migrar cuando exista `Router.fallback`.
+   - Prioridad actual: **P1** (fila del roadmap).
 1. **`RouteDef.render`.** Hoy el renderer se elige por subárbol
    (`Router.render`) o por request (`inertiaMiddleware`). `RouteDef` no lo
    tiene.
@@ -127,5 +143,6 @@ Middleware around, `onResponse` y middleware por ruta implementados y
 testeados. El 404 no matcheado pasa por la cadena del subárbol, `seal()`
 valida duplicados, los prefijos de fallback se normalizan una sola vez y el
 dispatch usa trie. El middleware de app en 404 y las rutas duplicadas ya
-están resueltos; quedan `RouteDef.render` y el nombre de middleware en el
-manifest.
+están resueltos; `x.matched` distingue una ruta matcheada de un path sin
+ruta (lo usa `spaFallback`). Quedan `Router.fallback`, `RouteDef.render` y
+el nombre de middleware en el manifest.

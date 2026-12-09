@@ -22,15 +22,19 @@ their own `home` (message and title) and their shell.
 ## The adapter lives in the middleware
 
 No handler receives the `Inertia` value. `inertiaMiddleware(ia)` binds it into
-the request scope and every handler ends in `x.respondPage(p)`. The adapter
+the request scope and every handler ends in `x.respond(p)`. The adapter
 (and a custom `RootTemplate`) is one expression at the composition root. If a
 handler answers without the middleware, the response is a 500 that names the
 missing binding.
 
 ## Run the client
 
-The Nimony servers only serve the HTML shell; the `/src/views/app.tsx` module
-is served by Vite. Opening `:8080` directly gives a blank page on purpose.
+In development the Nimony servers write the HTML shell and Vite serves the
+`/src/views/app.tsx` module; opening `:8080` directly gives a blank page on
+purpose. When `ui/dist` exists (the Vite build), the same binary serves it
+itself: `inertia(ui = "examples/inertia/ui/dist/assets")` answers
+`/assets/*` from memory and links the extracted CSS, so
+`STRATUS_INERTIA_ENTRY=/assets/app.js` needs no proxy.
 
 ```sh
 cd ui
@@ -88,9 +92,11 @@ nimony c -o:bin/inertia-styled examples/inertia/styled/main.nim  # :18082
 ```
 
 `STRATUS_PORT` changes the port; `STRATUS_INERTIA_ENTRY` changes the module
-the shell points to; `STRATUS_BODY_LIMIT` changes the 413 threshold (the
-integration script uses 64 to exercise the pre-dispatch path). `app` and `styled` default to `/src/views/app.tsx`;
-`hello` defaults to `/src/views/hello.tsx`.
+the shell points to (`/assets/app.js` in bundle mode);
+`STRATUS_BODY_LIMIT` changes the 413 threshold (the integration script uses
+64 to exercise the pre-dispatch path). `app` and `styled` default to
+`/src/views/app.tsx`; `hello` defaults to `/src/views/hello.tsx`. The UI dir
+is the constant `examples/inertia/ui/dist/assets`; absent, Vite serves.
 
 ## What the demo proves with curl
 

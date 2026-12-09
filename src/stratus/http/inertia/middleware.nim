@@ -5,10 +5,11 @@
 ## the adapter into the request scope, answers 409 when the client's asset
 ## version is stale, normalizes redirects for an Inertia visit, and marks every
 ## answered response as negotiated on X-Inertia. The binding is what lets
-## handlers call x.respondPage(p) without ever receiving the adapter.
+## handlers call x.respond(p) without ever receiving the adapter.
 
 import std/[strutils, uri]
 import vessel
+import ../assets
 import ../exchange
 import ../middleware
 import ../types
@@ -51,6 +52,12 @@ func inertiaMiddleware*(ia: Inertia): Middleware =
   result = proc (next: Handler): Handler {.closure.} =
     result = proc (x: Exchange) {.passive, closure.} =
       x.scope.bindLocal(kInertia, ia)
+      # The adapter owns its build: the files the shell loads are answered
+      # here with the shared static terminal (content type, cache, ETag).
+      # Unknown paths under the prefix are a plain problem+json 404, never
+      # the Inertia error page: a missing chunk must look like a missing file.
+      if ia.ui.count > 0 and tryAssets(x, ia.ui):
+        return
       let info = requestInfo(x)
       let stale = info.isInertia and x.methodName() == "GET" and
         version.len > 0 and info.version != version

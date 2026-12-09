@@ -29,7 +29,7 @@ let sharedProps = @[
     b.put(%*{"user": "ada"}))]
 
 proc home(x: Exchange) {.passive.} =
-  x.respondPage(page("Home").put("message", "Hello"))
+  x.respond(page("Home").put("message", "Hello"))
 
 # El adapter vive en el closure del middleware; el handler no lo recibe.
 let app = stratus(newGraph())
@@ -62,13 +62,16 @@ Dos detalles de Nimony 0.6.5 que el ejemplo ya respeta:
 El handler siempre termina igual:
 
 ```nim
-x.respondPage(p)
+x.respond(page("Home").put("message", "Hello"))
 ```
+
+`x.respondPage(p)` queda como alias del mismo terminal; el verbo
+canónico es `respond`, igual que folio con un `Doc`.
 
 ## La config no viaja por el handler
 
 `inertiaMiddleware(ia)` bindea el adapter en el scope de la request y después
-hace el handshake. `respondPage(p)` lo lee de ahí:
+hace el handshake. `respond(p)` lo lee de ahí:
 
 ```nim
 # composición (una vez)
@@ -78,7 +81,7 @@ let app = stratus(newGraph())
 
 # handler
 proc home(x: Exchange) {.passive.} =
-  x.respondPage(page("Home").put("message", "…"))
+  x.respond(page("Home").put("message", "…"))
 ```
 
 Es el mismo contrato que `x.fail(f)`: el handler aporta el valor y el
@@ -92,14 +95,21 @@ es lo que usan los tests. `kInertia` se exporta para bindear a mano:
 
 ```nim
 x.scope.bindLocal(kInertia, inertia(version = "test"))
-x.respondPage(page("Home"))
+x.respond(page("Home"))
 ```
 
-Si un handler llama `respondPage(p)` sin el middleware, la respuesta es un
+Si un handler llama `respond(p)` (o el alias `respondPage(p)`) sin el
+middleware, la respuesta es un
 500 genérico: es un error de wiring, no una página vacía. El texto
 "adapter not bound" queda como detalle interno para el log (cuando exista
 logging estructurado), no en el body. Montá `inertiaMiddleware` primero (el
 más externo), así los `before` que responden páginas también ven el binding.
+
+Ojo con el orden y los assets: el middleware responde `/assets/*` antes de
+llamar a `next`, así que un middleware montado **dentro** (una sesión, un
+auth) no ve esos archivos. Si el build tiene que estar detrás de auth,
+montá ese middleware antes de `inertiaMiddleware`; si no, los assets son
+públicos por diseño.
 
 ## Configuración del adapter
 
@@ -108,7 +118,9 @@ let ia = inertia(
   version = "1",                 # X-Inertia-Version; "" apaga el 409
   title = "Nimony × drift",      # <title> fallback
   id = "app",                    # id del mount y del <script>
-  entry = "/src/views/app.tsx",  # módulo que sirve Vite
+  entry = "/src/views/app.tsx",  # módulo que sirve Vite (dev) o el build
+  ui = "ui-dist/assets",         # build que el adapter sirve; ausente = dev
+  styles = @[],                  # hojas extra; el CSS del build es automático
   shared = sharedProps,          # props de todas las páginas
   errorComponent = "Error")      # componente de la página de error
 ```
@@ -118,7 +130,21 @@ let ia = inertia(
 - `errorComponent = ""`: apaga el puente de errores y deja el renderer del
   subárbol (normalmente `problemJson`). Si la entry no resuelve `Error`, es
   una alternativa; si la resuelve, no lo apagues.
-- `entry` lo escribe el shell; el servidor no sirve el módulo.
+- `entry` lo escribe el shell. En dev apunta a lo que sirve Vite; en un
+  bundle es una de las URLs de `ui`.
+- `ui`: el build de Vite que el adapter sirve **él mismo** bajo
+  `/assets/*` (Content-Type, cache y ETag del módulo de assets). Se lee una
+  vez al boot; ausente es un mount vacío, que es el modo dev. Un path
+  desconocido bajo `/assets/` es `problem+json`, nunca la página `Error`
+  (con `ui` vacío no hay reserva: en dev Vite es dueño de ese prefijo).
+  Un directorio que existe pero no se puede leer también se trata como
+  vacío (el constructor no devuelve `Result`); `package.sh` verifica el
+  build y `assetsIn` expone el error si lo necesitás en el boot.
+  El CSS que sirve se linkea solo desde el shell por defecto (un `withRoot`
+  propio tiene que iterar `ctx.styles`): Vite lo extrae y el shell es el
+  único HTML. `styles` agrega hojas externas. Para nombres
+  hasheados y resolución automática de entry/CSS desde el build, ver
+  [enhancements/vite-assets.md](enhancements/vite-assets.md) (diferido).
 - `title` solo se usa si la página no llama `withTitle()`.
 - `withRoot(root)` reemplaza el shell; `withShared(props)` reemplaza el set
   compartido; `withErrorPage(name)` cambia el componente de error.
@@ -212,14 +238,18 @@ lee `useForm().errors` con `errorBag`. Si el cliente manda
 
 ## API de página de bajo nivel
 
-La forma normal es `page(...)` + builders + `x.respondPage(p)`. Las piezas
+La forma normal es `page(...)` + builders + `x.respond(p)`. Las piezas
 exportadas para tests/tooling son:
 
 - `pageJson(ia, x, p, info)`: el page object como string.
 - `shellHtml(ia, x, p, body)`: el documento HTML con el page JSON embebido.
-- `pageResponse(ia, x, p, status = 200)`: `Response` puro; elige JSON/HTML.
+- `pageView(ia, x, p, status = 200)`: la página como `View`, eligiendo la
+  representación (shell o page object) según la request.
+- `pageResponse(ia, x, p, status = 200)`: `Response` puro;
+  `pageView(...).intoResponse()`.
+- `respond(x, p, status = 200)`: el terminal que lee el binding.
 - `respondPage(x, ia, p, status = 200)`: la forma pura con el adapter.
-- `respondPage(x, p, status = 200)`: el terminal que lee el binding.
+- `respondPage(x, p, status = 200)`: alias del terminal.
 - `addProp`/`addMatch`: inserción de bajo nivel cuando un builder no alcanza.
 - `PropMode`/`PropFlag`: la regla de inclusión y las flags de merge.
 - `propIndex`/`liveIndex`/`scrollIndex`: índice de una prop, `-1` si no está.
@@ -259,7 +289,7 @@ let p = page("Users/Index")
   .errorIn("login", "password", "too short")
   .withTitle("Users")
   .withUrl("/users")
-x.respondPage(p)
+x.respond(p)
 ```
 
 Formas con writer, para lo que no querés calcular hasta el final:
@@ -339,7 +369,7 @@ proc usersShow(x: Exchange) {.passive.} =
   if not found:
     x.fail(notFound("user " & $id))   # 404 -> page("Error") con status y detail
   else:
-    x.respondPage(page("Users/Show").put("user", user))
+    x.respond(page("Users/Show").put("user", user))
 ```
 
 Un 500 explícito conserva el status y el mensaje seguro, pero no el detalle:
@@ -356,7 +386,7 @@ para el body.
 La página se puede forzar con un status propio:
 
 ```nim
-x.respondPage(page("Error").put("status", 404), status = 404)
+x.respond(page("Error").put("status", 404), status = 404)
 ```
 
 `respondPage(..., status = 200)` y `pageResponse(ia, x, p, status)` preservan
@@ -379,18 +409,22 @@ de request IDs/logging están en
 ## El shell y el SSR
 
 `RootTemplate` es un `ref object` con un `render: proc (ctx: RootContext): string`.
-El contexto trae `id`, `entry`, `title`, `url` y `pageJson` (ya escapado para
-`<script>`). El shell por defecto es `defaultRoot()`; se reemplaza con
-`withRoot`:
+El contexto trae `id`, `entry`, `title`, `url`, `pageJson` (ya escapado para
+`<script>`) y `styles` (las hojas que el shell linkea). El shell por defecto es `defaultRoot()`; se reemplaza con
+`withRoot`. Un shell propio **tiene** que renderizar `ctx.styles` o el CSS
+que Vite extrajo no llega al browser:
 
 ```nim
 let ia = inertia(version = "1", title = "Paper")
   .withRoot(rootTemplate(proc (ctx: RootContext): string {.closure.} =
-    "<!doctype html><html><head><title>" & escapeHtml(ctx.title) &
-    "</title></head><body><script data-page=\"" & ctx.id &
-    "\" type=\"application/json\">" & ctx.pageJson & "</script>" &
-    "<div id=\"" & ctx.id & "\"></div><script type=\"module\" src=\"" &
-    ctx.entry & "\"></script></body></html>"))
+    result = "<!doctype html><html><head><title>" & escapeHtml(ctx.title) &
+      "</title>"
+    for href in ctx.styles:
+      result.add "<link rel=\"stylesheet\" href=\"" & escapeHtml(href) & "\">"
+    result.add "</head><body><script data-page=\"" & ctx.id &
+      "\" type=\"application/json\">" & ctx.pageJson & "</script>" &
+      "<div id=\"" & ctx.id & "\"></div><script type=\"module\" src=\"" &
+      ctx.entry & "\"></script></body></html>"))
 ```
 
 Un template engine de SSR estático entra acá: recibe el mismo contexto y
@@ -499,7 +533,7 @@ let hub = newHub()
 let live = newLiveHub(hub)
 
 proc chatPage(x: Exchange) {.passive.} =
-  x.respondPage(page("Chat")
+  x.respond(page("Chat")
     .live("messages", messages,
       listeners = @[liveListener(livePublic("chat"),
                                  @["message.created"])]))
@@ -564,7 +598,7 @@ proc subscribe(x: Exchange) {.passive.} =
 ## Scroll props
 
 ```nim
-x.respondPage(page("Users")
+x.respond(page("Users")
   .scroll("users", pageOfUsers,
     scrollMeta("page", current = 2, previous = 1, next = 3),
     matchOn = "id"))
@@ -602,10 +636,12 @@ preserveFragment).
   `page.flash` o extender el payload de helm.
 - SSR sigue fuera: el shell es un `RootTemplate`, pero renderizar Solid
   requiere un runtime JS. No hay sidecar de Node por decisión del stack.
-- El servidor no sirve archivos estáticos; en desarrollo Vite sirve el entry
-  y las páginas.
-- `respondPage(p)` necesita que `inertiaMiddleware` esté montado en el
-  subárbol; sin el binding responde 500.
+- El servidor sirve su propio build cuando se le pasa `ui`: una GET por
+  archivo bajo `/assets/`, con la política de assets del kernel. En
+  desarrollo no se pasa (o el directorio no existe) y Vite sirve el entry y
+  las páginas. Los assets son un snapshot del boot: se reinicia al rebuild.
+- `respond(p)`/`respondPage(p)` necesitan que `inertiaMiddleware` esté
+  montado en el subárbol; sin el binding responde 500.
 - Un 413 (body demasiado grande) se responde antes del dispatch, así que sigue
   siendo `problem+json` aunque la visita sea Inertia.
 - `requestIdMiddleware` ya provee un id por request (header y scope). Lo que

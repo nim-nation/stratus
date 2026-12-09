@@ -11,6 +11,7 @@ import vessel
 import jot
 import ../exchange
 import ../types
+import ../view
 import ./request
 import ./props
 import ./config
@@ -539,37 +540,45 @@ proc shellHtml*(ia: Inertia; x: Exchange; p: Page; body: string): string =
                         title: (if p.title.len > 0: p.title else: ia.title),
                         url: currentUrl(x, p.url),
                         pageJson: scriptSafe(body),
-                        nonce: ia.nonce)
+                        nonce: ia.nonce, styles: ia.styles)
   result = ia.root.render(ctx)
 
-proc pageResponse*(ia: Inertia; x: Exchange; p: Page; status = 200): Response =
-  ## One page, two representations, one status. The fault renderer uses this
-  ## directly; respondPage is the exchange-first wrapper around it.
+proc pageView*(ia: Inertia; x: Exchange; p: Page; status = 200): View =
+  ## One page, two representations, one status, as a value. The producer
+  ## decides which representation this request wants; the terminal is always
+  ## x.respond(view).
   let info = requestInfo(x)
   let body = pageJson(ia, x, p, info)
   if info.isInertia:
-    result = json(body, status)
-    result.headers.setHeader("X-Inertia", "true")
+    result = representation(body, status = status)
+    result = result.withHeader("X-Inertia", "true")
+    result = result.withVary("X-Inertia")
   else:
-    result = text(shellHtml(ia, x, p, body), status)
-    result.headers.setHeader("Content-Type", "text/html; charset=utf-8")
-  addVary(result)
+    result = document(shellHtml(ia, x, p, body), status)
+    result = result.withVary("X-Inertia")
+
+proc pageResponse*(ia: Inertia; x: Exchange; p: Page; status = 200): Response =
+  ## The Response form, kept for callers that already hold the adapter. It is
+  ## exactly pageView(...).intoResponse().
+  result = pageView(ia, x, p, status).intoResponse()
 
 proc respondPage*(x: Exchange; ia: Inertia; p: Page; status = 200) =
-  ## The pure terminal: an Inertia visit gets JSON; a browser navigation gets
-  ## the shell with the same page object embedded. status is preserved for
-  ## both; errors are pages like any other. Tests and code that already holds
-  ## the adapter use this form.
+  ## The pure terminal: an Inertia visit gets the page object; a browser
+  ## navigation gets the shell with the same page embedded. status is
+  ## preserved for both; errors are pages like any other.
   if p.component.len == 0:
     x.fail(internal("inertia: the page has no component"))
     return
-  x.respond(pageResponse(ia, x, p, status))
+  x.respond(pageView(ia, x, p, status))
 
 proc respondPage*(x: Exchange; p: Page; status = 200) =
-  ## The handler terminal. It reads the adapter the middleware bound into the
-  ## request scope, then delegates to the pure form. This mirrors x.fail(f):
-  ## the handler supplies the value, the mounted middleware supplies the
-  ## renderer. A missing binding is a wiring error, not a request outcome.
+  ## The adapter-bound form, kept as an alias: respond(x, p) is the terminal.
+  respond(x, p, status)
+
+proc respond*(x: Exchange; p: Page; status = 200) =
+  ## The canonical Inertia terminal: the same verb folio uses for a Doc. It
+  ## reads the adapter the middleware bound into the request scope. A missing
+  ## binding is a wiring error, not a request outcome.
   case x.scope.local(kInertia)
   of Ok(ia):
     respondPage(x, ia, p, status)
