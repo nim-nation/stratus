@@ -1,6 +1,6 @@
 # Assets de Vite: manifiesto vs plugin (futuro)
 
-Estado: **no implementado** (2026-12-09). Deuda anotada al cerrar el serving
+Estado: **no implementado** (2026-12-09), diferido P2 en el [roadmap](roadmap.md). Deuda anotada al cerrar el serving
 de assets ([docs/http-reference.md](../http-reference.md), "Assets
 estáticos"): hoy el adapter recibe `ui` (el directorio del build) y `entry`
 como datos, y el CSS se linkea porque el shell es el único HTML. Eso alcanza

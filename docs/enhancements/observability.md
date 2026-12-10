@@ -1,5 +1,7 @@
 # Observabilidad
 
+**Estado:** guard defensivo de 500 hecho (`answer` envuelve el dispatch); el logging por request desde los workers del pool sigue pendiente porque los handlers son thread-local. Ver [roadmap](roadmap.md) (P0/P2).
+
 ## Logging por request
 
 ### Estado

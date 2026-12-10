@@ -1,6 +1,8 @@
 # Fábricas de middleware en otros stacks
 
-Referencia conceptual, no API oficial. Las formas de abajo comparan el patrón
+**Estado:** referencia comparativa, no API oficial; los bocetos de Bun nativo y Elysia no se compilaron en este repo. Índice: [roadmap](roadmap.md).
+
+Las formas de abajo comparan el patrón
 `configuración → next → handler`; cada framework lo expresa a su manera.
 
 **Advertencia de verificación:** el caso de Go es el patrón canónico de

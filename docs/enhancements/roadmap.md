@@ -10,6 +10,18 @@ Este documento es el índice. El detalle vive en los otros archivos de
 `docs/enhancements/`. La comparación con Express, Bun, Elysia, Axum y Go está
 en [middleware-factories.md](middleware-factories.md).
 
+### Documentos de esta carpeta
+
+- [router.md](router.md) — grupos, montaje, middleware de 404, rutas duplicadas y trie. **Hecho P0**; pendientes P1 `RouteDef.render` y terminal de 404 reemplazable.
+- [middleware.md](middleware.md) — modelo de fábrica pura y cadenas around/onResponse. **Núcleo implementado en 0.6.5** (H1/H2/H6 resueltos); helpers de app pendientes.
+- [observability.md](observability.md) — logging por request y guard de 500. **Parcial**: el guard defensivo está hecho; el logging desde workers, pendiente.
+- [one-core.md](one-core.md) — mediciones y propuesta para 1 vCPU. **Análisis**; el default no arranca en 1 vCPU (AssertionDefect medido) y el accept-loop en el pool con `poolSize=1` es la mejora pendiente (P0/P1; ver nota en el documento y `benchmarks/README.md`).
+- [scheduling.md](scheduling.md) — evidencia de pool size y lanes; complementa a [one-core.md](one-core.md).
+- [vite-assets.md](vite-assets.md) — manifiesto/plugin de Vite para assets hasheados. **Diferido P2**.
+- [headers.md](headers.md) — headers por TagId y alloc. **Propuesta P3**.
+- [parser-serializer.md](parser-serializer.md) — perfil y optimizaciones de parser/serializer. **Medición + propuesta P3**.
+- [middleware-factories.md](middleware-factories.md) — comparación conceptual con Express, Bun, Elysia, Axum y Go; los bocetos de Bun/Elysia no se compilaron.
+
 Rendimiento en 1 core: el default actual no arranca en 1–2 cores (el pool de
 import tiene 1 lane menos que el default) y `poolSize=1` usa dos hilos. Con
 el accept loop en el pool y el principal dormido: 1.00 core, 71–75k req/s,

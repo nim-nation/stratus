@@ -121,9 +121,10 @@ proc stream*(r: sink Reader; status = 200; contentType = "application/octet-stre
   result.headers.add("Content-Type", contentType)
 
 proc upgrade*(proto: string): Response =
-  ## 101 Switching Protocols. The handler does NOT receive the underlying
-  ## streams yet (M3): serve.nim answers 101 with an empty body. Do not use
-  ## this as a working WebSocket/upgrade path today.
+  ## 101 Switching Protocols. After the head is written, serve.nim hands the
+  ## raw connection streams to `x.onUpgrade(hook)` (`takeStreams`); the hook
+  ## owns `rd`/`wr` (see tests/test_upgrade.nim). This is a raw transport, not
+  ## a complete WebSocket: there is no framing or Sec-WebSocket-Accept hash.
   result = Response(status: 101, headers: newSeq[Header](), body: bkUpgrade, proto: proto)
 
 proc redirect*(location: string; status = 303): Response =

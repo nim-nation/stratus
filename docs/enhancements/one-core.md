@@ -4,6 +4,8 @@ Status: analysis and measurements only. No runtime change in this iteration.
 Date: 2026-12-07 · Nimony 0.6.5 · Apple M4 Max (14 cores) · macOS 27.0.1 ·
 oha 1.17.0.
 
+**Code note (docs pass):** `src/stratus/serve.nim` does not clamp `poolSize` to the import-time lanes. At startup, `run` restarts the pool when the requested size differs from the import-time `workerCount` (`shutdownPool(); initPool(cfg.poolSize)`, before accepting the first connection), and the accept loop stays on the main thread; each connection is dispatched with `submit(delay(serveConn(...)), -1)` (lane `-1`, work stealing). That restart is the applied workaround for import-time pool init so `cfg.poolSize` takes effect (the many-core / shrink case); it is not the verified 1-vCPU fix: the 1-core section of `benchmarks/README.md` and this document record the default growing past the import-time lanes and asserting on a 1-vCPU host. The measured target — accept loop inside the pool, `poolSize=1`, main thread parked — is not implemented yet; roadmap P0/P1 track it. See also [scheduling.md](scheduling.md).
+
 This document collects everything measured while answering one question:
 **what does stratus need to run well on a single-core machine?** The current
 defaults were tuned on a 14-core host and the published table uses

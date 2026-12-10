@@ -1,18 +1,17 @@
 # Inertia examples
 
-Five Nimony servers and one Solid 2 client. `app` and `styled` mount the
+Three Nimony servers and one Solid 2 client. `app` and `styled` mount the
 same full routes and serve the same UI in `ui/`; only the HTML shell changes,
 so the client survives that server swap unchanged. `hello` is intentionally
-smaller: it has its own entry with one page and no navigation. `live` and
-`session` add pulse and helm on top of the same page protocol.
+smaller: it has its own entry with one page and no navigation. `live` (pulse)
+and `session` (helm+anchor) are full-stack demos that live in the external
+`nim-nation/examples` repo, not in this checkout.
 
 | Example | Port | Entry | What it shows |
 |---|---|---|---|
 | `hello` | 18080 | `/src/views/hello.tsx` | The smallest page: one handler, one component, the default shell |
 | `app` | 8080 | `/src/views/app.tsx` | Shared props, flash, validation errors, a merged and an infinite-scroll feed, a once prop, path params, a 303, error pages (404/403/500), `/labs` for the client helpers and `/labs/props` for optional/deferred props |
 | `styled` | 18082 | `/src/views/app.tsx` | The same routes and UI, with a custom `RootTemplate` (the static-SSR seam) |
-| `live` | 18084 | `/src/views/live.tsx` | Live props over pulse: two tabs, one message prop, `toOthers` |
-| `session` | 18086 | `/src/views/session.tsx` | helm sessions: flash, validation errors, fragment redirect |
 
 The shared demo data and handlers live in `examples/inertia/demo.nim`:
 `demoHome`, `usersIndex`, `usersShow`, `subscribeForm`, `subscribe`,
@@ -45,8 +44,6 @@ pnpm install
 PORT=5173 STRATUS_TARGET=http://localhost:8080  pnpm dev -- --bypass-lock  # app
 PORT=5174 STRATUS_TARGET=http://localhost:18080 pnpm dev -- --bypass-lock  # hello
 PORT=5175 STRATUS_TARGET=http://localhost:18082 pnpm dev -- --bypass-lock  # styled
-PORT=5176 STRATUS_TARGET=http://localhost:18084 pnpm dev -- --bypass-lock  # live
-PORT=5177 STRATUS_TARGET=http://localhost:18086 pnpm dev -- --bypass-lock  # session
 ```
 
 | Client | Server | Shows |
@@ -54,8 +51,6 @@ PORT=5177 STRATUS_TARGET=http://localhost:18086 pnpm dev -- --bypass-lock  # ses
 | http://localhost:5173 | `app` :8080 | shared props, flash, errors, merge, infinite scroll, once, 303, `/labs`, `/labs/props` |
 | http://localhost:5174 | `hello` :18080 | the smallest page, no nav |
 | http://localhost:5175 | `styled` :18082 | the full UI under a custom `RootTemplate` |
-| http://localhost:5176 | `live` :18084 | open two tabs; send a message and both update |
-| http://localhost:5177 | `session` :18086 | flash and errors survive a redirect; fragment redirect |
 
 `STRATUS_TARGET` points the proxy at whichever server you want (default
 `http://localhost:8080`). `PORT` sets the Vite port and its `.vite-<PORT>`
@@ -93,9 +88,10 @@ nimony c -o:bin/inertia-styled examples/inertia/styled/main.nim  # :18082
 ```
 
 `STRATUS_PORT` changes the port; `STRATUS_INERTIA_ENTRY` changes the module
-the shell points to (`/assets/app.js` in bundle mode);
-`STRATUS_BODY_LIMIT` changes the 413 threshold (the integration script uses
-64 to exercise the pre-dispatch path). `app` and `styled` default to
+the shell points to (`/assets/app.js` in bundle mode). `STRATUS_BODY_LIMIT` is
+read by `app` only and changes the 413 threshold (the integration script runs
+the app with 64 to exercise the pre-dispatch path); `hello` and `styled` use
+the default limit. `app` and `styled` default to
 `/src/views/app.tsx`; `hello` defaults to `/src/views/hello.tsx`. `app` and
 `styled` pass the constant `examples/inertia/ui/dist/assets` (relative to the
 CWD); absent, the set is empty and Vite serves.
@@ -154,22 +150,13 @@ hatch (`only: ['message', 'stats']`).
 
 ## Live props and sessions
 
-```sh
-# live: the page metadata and a message
-curl -s -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' localhost:18084/
-curl -s -X POST -H 'Content-Type: application/json' \
-  -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' -H 'X-Socket-Id: tab' \
-  -d '{"text":"hello"}' localhost:18084/messages
-
-# session: errors and flash survive a redirect
-curl -s -i -c /tmp/sid -X POST -H 'Content-Type: application/json' \
-  -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
-  -d '{"name":"Ada","email":"bad"}' localhost:18086/subscribe
-curl -s -b /tmp/sid -H 'X-Inertia: true' -H 'X-Inertia-Version: 1' \
-  localhost:18086/subscribe
-```
-
-`tests/inertia_extras.sh` in the `nim-nation/examples` repo runs the same checks end to end.
+`live` (pulse, :18084) and `session` (helm+anchor, :18086) are full-stack
+demos that do not live in this checkout. They are the `apps/inertia-live` and
+`apps/inertia-session` examples in the `nim-nation/examples` repo, which also
+has the matching curl checks and the end-to-end `tests/inertia_extras.sh`.
+The server-side protocol they exercise is documented in
+[docs/inertia.md](../../docs/inertia.md) ("Live props con pulse" and
+"Sesiones, flash y errores con helm").
 
 ## Error pages
 

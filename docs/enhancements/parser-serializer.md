@@ -1,5 +1,7 @@
 # Parser y serializer: cómo pelearle a Go
 
+**Estado:** medición y propuesta de rendimiento P3; hay que re-perfilar tras el coalescing de 0.6.5 (ver [roadmap](roadmap.md)).
+
 ## Estado medido
 
 | Stack | text req/s | p99 | CPU | RSS |

@@ -44,15 +44,15 @@ proc envPort(name: string, fallback: uint16): uint16 =
   if v.len == 0: return fallback
   try:
     result = parseInt(v).uint16
-  except ValueError:
+  except ErrorCode:
     echo "invalid ", name, ": ", v
     quit(1)
 ```
 
 ## Demos full-stack fuera de este repo
 
-`inertia/live/` (necesita `pulse`) e `inertia/session/` (necesita
-`helm` + `anchor`) son demos que combinan varios paquetes del stack: no se
+Los demos `live` (necesita `pulse`) y `session` (necesita `helm` + `anchor`),
+antes en `examples/inertia/`, combinan varios paquetes del stack y no se
 compilan en el CI de stratus, que debe vivir standalone. Viven en el repo
-`nim-nation/examples` (`apps/inertia-live`, `apps/inertia-session`), junto
-con el demo `helm-app`.
+`nim-nation/examples` (`apps/inertia-live`, `apps/inertia-session`), junto con
+el demo `helm-app`.

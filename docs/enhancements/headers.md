@@ -1,5 +1,7 @@
 # Headers sin copias
 
+**Estado:** propuesta de rendimiento P3, pendiente (ver [roadmap](roadmap.md)).
+
 ## Estado
 
 - `requestOf` copia **todos** los headers a `seq[Header]`: una sola

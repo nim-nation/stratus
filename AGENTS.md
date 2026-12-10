@@ -33,23 +33,29 @@
 - Duplicate route validation compares **shape**, not just the pattern string:
   `/u/:id` and `/u/:userId` collide because the trie has one `:param` child
   per node.
-- After a router/runtime change, run a labeled pre/post benchmark:
-  `LABEL=pre-groups ONLY=stratus ENDPOINTS="text users mw big" RUNS=5 ./benchmarks/run.sh`,
-  then the same with `LABEL=post-groups`, and compare with
-  `./benchmarks/compare.sh <pre.tsv> <post.tsv>`. Commit the baseline and
-  post entries in `benchmarks/history/`; restore `benchmarks/results*.tsv`
-  unless the run updates the published table. A regression outside run noise
-  (~±3%) blocks the change. See `benchmarks/history/README.md`.
-- `std/ioring` sizes its lanes (`workerCount + 1`) when it is imported.
-  Never grow the pool after that: `run` must clamp `cfg.poolSize` to the
-  import-time `workerCount`. The current default
-  `max(2, min(4, cores div 2))` is 2 on a 1-core host, which grows the pool
-  past the lanes and crashes at startup (same path as growing 13→14 on a
-  14-core host). See `docs/enhancements/one-core.md`.
-- For a 1-core deployment the accept loop belongs inside the pool and the
-  main thread parks. `poolSize=1` with the old main-thread accept loop is
-  two threads (the passive-wait hook steals work) and loses ~30% per core.
-  Do not move the accept loop back without a measurement.
+- After a router/runtime change, run a labeled pre/post benchmark and compare
+  before/after; a regression outside run noise (~±3%) blocks the change.
+  Procedure, labels and history live in `benchmarks/README.md` and
+  `benchmarks/history/README.md`.
+- Pool/ioring sizing and the accept loop are measurement-gated, not tuned by
+  guesswork. `std/ioring` starts the pool at import (`cores - 1` workers; lanes
+  `workerCount + 1`) and `initPool` is otherwise a no-op. The applied startup
+  workaround in `run` (`src/stratus/serve.nim`) is: when the requested
+  `cfg.poolSize` differs from the import-time `workerCount`, restart it before
+  accepting (`shutdownPool(); initPool(cfg.poolSize)`); the accept loop stays on
+  the main thread and each connection is dispatched with
+  `submit(delay(serveConn(...)), -1)` (lane `-1`, work stealing; round-robin
+  measured slower). That restart makes `cfg.poolSize` apply for the normal /
+  many-core case; it is not the verified 1-vCPU fix. On a 1-vCPU host the default
+  (`poolSize = 2`) grows past the import-time lanes and the committed measurements
+  record a startup `AssertionDefect` (`benchmarks/README.md` section "1 core" and
+  `docs/enhancements/one-core.md`); the measured efficient shape is `poolSize=1`
+  with the accept loop inside the pool and the main thread parked (~1.00 core,
+  71–75k req/s), while the current main-thread accept loop with `pool=1` uses
+  ~2 cores. Roadmap P0/P1 track the fix. Do not change pool sizing or move the
+  accept loop without re-reading `one-core.md`, `scheduling.md` and
+  `benchmarks/README.md`, running the labeled benchmark, and verifying on real
+  1-core hardware.
 - Keep `docs/composition.md`, `docs/http-reference.md` and the golden-path
   tests in sync.
 - Every documentation snippet lives in a compiled example or a test. If a

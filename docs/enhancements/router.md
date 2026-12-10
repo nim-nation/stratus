@@ -1,5 +1,7 @@
 # Router
 
+**Estado:** núcleo P0 hecho en 0.6.5 (middleware de app en 404, rutas duplicadas, trie y prefijos sin alloc); pendientes P1 `RouteDef.render` y terminal de 404 reemplazable. Ver [roadmap](roadmap.md).
+
 ## Hecho en esta iteración
 
 - `Route` es un `ref object`: `findRoute`/`dispatch` copian un puntero, no

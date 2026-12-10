@@ -1,5 +1,7 @@
 # Scheduling y lanes
 
+**Evidencia de medición** que complementa [one-core.md](one-core.md): palanca de pool size y lanes. El estado de las mejoras de 1 core está en el [roadmap](roadmap.md).
+
 ## Evidencia: pool size (la palanca real)
 
 | pool | c=50 rps | p99 | cores | c=200 rps | p99 |

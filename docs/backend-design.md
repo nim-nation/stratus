@@ -502,3 +502,30 @@ Backlog de mejoras: [enhancements/roadmap.md](enhancements/roadmap.md).
 | H5 | Un template no puede llamar un param `untyped` o `typed` dentro de un proc literal | Azúcar multi-parámetro a M3 | Sigue vigente; probado en 0.6.5 |
 | H6 | Un alias de proc `{.closure.}` se bajaba como nimcall en temporales passive | Bloqueaba renderers con config | **Resuelto**; `FaultRenderer` es `ref object` con `render` |
 | H7 | `T(@[])` para un alias de `seq` dispara un bug de `isTrivial` | Constructores de headers | Sigue vigente; `newSeq[Header]()` |
+
+## Apéndice E — Desviaciones respecto de v0.2 (historial)
+
+Movido del README para dejar la portada corta. Registra cómo la implementación
+se separó del diseño v0.2; el estado vigente de router, grupos, middleware y
+limitaciones está en [http-reference.md](http-reference.md),
+[composition.md](composition.md) y [enhancements/roadmap.md](enhancements/roadmap.md).
+
+- **Router:** trie por segmentos para `dispatch` (hijos estáticos ordenados con
+  búsqueda binaria + un `:param` por nodo). La interfaz (`Route`, `Sealed`,
+  manifest) no cambió.
+- **Grupos:** un grupo es un `Router` con `prefix`; `group(p)` construye y
+  `mount` adjunta. Los prefijos se normalizan al construir/montar y se componen
+  en `seal()`; middleware y renderer se heredan por subárbol. `seal()` rechaza
+  ciclos, `:params` en prefijos y rutas de la misma forma con distinto nombre de
+  param.
+- **Middleware:** composición around en `seal()`, `onResponse` por subárbol y
+  middleware por ruta. Las fábricas son puras (`{.closure, noSideEffect.}`).
+- **`FaultRenderer`:** es un valor `ref object` con `render`, no un alias de
+  proc. Captura configuración sin H6 y sin carreras de representación.
+- **`LaneLocal`:** eliminado del DI. Un lane será un scope de larga vida en
+  `stratus` cuando M3 lo necesite; el kernel no conoce threads.
+- **Deadlines:** se guardan en el `Exchange` y el listener aplica `requestMs`;
+  no hay aún `earlier` por ruta.
+- **Upgrade:** responde 101; todavía no entrega los streams de `takeStreams()`
+  al handler.
+- **Body:** se lee eager con límite; pasado el límite → 413 y cierre.

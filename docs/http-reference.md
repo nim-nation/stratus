@@ -52,7 +52,7 @@ empty(204)                                  # sin body; 204/304/redirect
 text("ok")                                  # text/plain; charset=utf-8
 json("{\"ok\":true}", 201)                  # JSON ya serializado
 stream(openReader("big.bin"), 200, "application/octet-stream")
-upgrade("websocket")                        # 101; todavía no entrega streams
+upgrade("websocket")                        # 101; entrega los streams crudos en x.onUpgrade(hook)
 redirect("/login")                          # 303 + Location
 text("ok").withHeader("X-Demo", "1")        # agrega un header
 ```
@@ -63,7 +63,7 @@ text("ok").withHeader("X-Demo", "1")        # agrega un header
 | `text(s, status = 200)` | Texto pequeño/mediano en memoria | Bodies grandes o de tamaño desconocido |
 | `json(s, status = 200)` | JSON ya serializado (jot/std/json) | Valores que `respondJson` puede serializar |
 | `stream(reader, ...)` | Archivos, bodies grandes, tamaño desconocido | Strings chicos; `Reader` es move-only |
-| `upgrade(proto)` | Reservado para M3 | Hoy **no** es un WebSocket funcional: `serve.nim` responde 101 con body vacío |
+| `upgrade(proto)` | Hand-off crudo post-101 con `x.onUpgrade(hook)` | No es un WebSocket completo: sin framing ni hash de accept; el hook es dueño de los streams (`takeStreams`). Ver `tests/test_upgrade.nim` |
 | `redirect(location, 303)` | Después de un POST/PUT/PATCH, o un redirect same-app | Destino externo desde una visita Inertia: usá `inertiaLocation` |
 | `withHeader` | Agregar un header nuevo/token | Reemplazar un header existente: usá `setHeader` |
 

@@ -8,6 +8,8 @@ closure conversion when narrowing a routine choice*, #3320) lo resuelve y
 también arregla el path LLVM. H2 (concept + impl passive) y H6 (alias de
 closure en temporales passive) también quedaron resueltos.
 
+El núcleo de middleware around, `onResponse` y middleware por ruta está implementado; los helpers de app (`cors`, `timing`, `responseHeader`; `requestIdMiddleware` ya existe) siguen pendientes según el [roadmap](roadmap.md).
+
 ## Modelo
 
 ```nim

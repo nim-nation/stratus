@@ -61,8 +61,10 @@ Consecuencias para el stack:
   módulo opt-in como `loam/boot`, nunca en el core del paquete.
 - En ejemplos y apps, igual conviene el `import` explícito: deja escrita la
   dependencia aunque ADL la resuelva sin él.
-- `stratus/src` no conoce `loam`. `nimony.paths` no incluye `../loam/src`;
-  los scripts de ejemplos lo pasan con `-p:../loam/src`.
+- `stratus/src` no conoce `loam`. Los ejemplos son env-only (`std/envvars`):
+  no cargan `.env` ni usan `-p:../loam/src`. Las dependencias se obtienen con
+  `pnak fetch` en `deps/` y `nimony.paths` es un bloque gestionado por pnak
+  (`src` + `deps/*/src`); no se edita a mano ni se agregan rutas `../`.
 
 ## Golden path
 
