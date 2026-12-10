@@ -376,6 +376,11 @@ proc handle*(d: RouteDef; h: Handler): Router =
 proc stratus*(g: Graph): App =
   App(graph: g, router: routes(), tags: newHttpTags())
 
+proc stratus*(): App =
+  ## Happy path: an app with no services gets a fresh empty Graph. Pass an
+  ## explicit Graph to stratus(g) when the app needs vessel DI (dep()).
+  stratus(newGraph())
+
 proc before*(a: App; h: Handler): App =
   discard a.router.before(h)
   result = a

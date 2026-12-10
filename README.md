@@ -68,11 +68,10 @@ proc health(x: Exchange) {.passive.} =
   x.respond(text("ok"))
 
 proc main() {.passive, raises.} =
-  let g = newGraph()          # contenedor DI de vessel, re-exportado por stratus
   let api = group("/api")
     .render(problemJson())
     .get("/health", health)
-  let app = stratus(g).mount(api)
+  let app = stratus().mount(api)
   run(app, defaultConfig(8080'u16))
 
 try:
@@ -81,8 +80,9 @@ except:
   echo "server failed"
 ```
 
-`newGraph()` es el contenedor vacío de vessel; para una app sin servicios es el
-único contacto con DI. `import stratus` re-exporta vessel, `stratus/http` y
+`stratus()` (sin argumentos) crea un `Graph` vacío de vessel: es el camino
+feliz para una app sin servicios. Cuando la app necesita DI, se crea el graph
+con `newGraph()` y se pasa explícito: `stratus(g)`. `import stratus` re-exporta vessel, `stratus/http` y
 `stratus/serve`; también podés importar los submódulos explícitamente, como
 hacen algunos ejemplos. El ejemplo completo —middleware, grupos anidados,
 params y config por entorno— está en

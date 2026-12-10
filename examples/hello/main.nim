@@ -11,7 +11,6 @@
 ## Set STRATUS_BODY_LIMIT to lower/raise the 413 threshold (integration uses 16).
 
 import std/[syncio, logging]
-import vessel
 import stratus/http
 import stratus/serve
 import std/[envvars, strutils]
@@ -69,7 +68,6 @@ proc getUser(x: Exchange) {.passive.} =
 proc main() {.passive, raises.} =
   let port = envPort("STRATUS_PORT", 8080'u16)
   info("running on port ", port)
-  let g = newGraph()
   # A group carries its own prefix; mount attaches it. Nested groups compose.
   let api = group("/api")
     .render(problemJson())
@@ -79,7 +77,7 @@ proc main() {.passive, raises.} =
     .get("/users/:id", getUser)
     .mount(group("/v1").get("/health", health))
 
-  let app = stratus(g)
+  let app = stratus()
     .around(withServerTag())
     .mount(api)
   var cfg = defaultConfig(port)
