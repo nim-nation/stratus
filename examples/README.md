@@ -1,8 +1,11 @@
 # stratus examples
 
 Todos los ejemplos corren desde la raíz del repo (`cd stratus`), con las
-dependencias ya resueltas (`pnak fetch` una vez; `nimony.paths` apunta a
-`src/` y `deps/`). La configuración se lee **solo del entorno del proceso**
+dependencias ya resueltas (`nimk install`, o
+`sh ci/bootstrap-nimble.sh && pnak fetch --parallel:auto` una vez;
+`nimony.paths` apunta a `src/` y `deps/`). El manifiesto fuente es
+`stratus.nimk` (el `.nimble` se renderiza para pnak y está gitignored).
+La configuración se lee **solo del entorno del proceso**
 con helpers locales `std/envvars` (`envPort`/`envInt`/`envString` en cada
 `main.nim`): los valores inválidos cortan el boot con mensaje y exit 1.
 No hay carga de `.env` ni dependencia de `loam` en los ejemplos.

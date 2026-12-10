@@ -227,7 +227,7 @@
   escape hatch (`only: ['message', 'stats']` in the poll).
 - Examples read config from the process environment only (`std/envvars`
   local helpers; no `.env` loading, no `loam`). The kernel must not import
-  `loam`: it is not in `stratus.nimble`, and `check_kernel_independence.sh`
+  `loam`: it is not in `stratus.nimk` (nor the rendered `.nimble`), and `check_kernel_independence.sh`
   rejects it. Full-stack demos that need pulse/helm do not live here; they
   belong to the `nim-nation/examples` repo.
 - Nimony resolves the exported routines attached to an argument's nominal

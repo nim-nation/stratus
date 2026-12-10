@@ -50,7 +50,7 @@
 | `lib/std/streamio.nim` | `Reader`/`Writer` move-only: `=copy` y `=dup` son `{.error.}` |
 | `lib/std/result.nim` | `Result[T,E]` sobre sum types nativos |
 | `doc/passive_procs.md` (repo) | `delay`/`suspend`/`advance`/`spawn`; afinidad de `delay()`; regla de `sink` |
-| `pnak` | Paquetes: `.nimble` + `nimony.paths` + `pnak.nif` (lockfile) |
+| `pnak` | Paquetes: manifiesto `.nimk` (el `.nimble` se renderiza para pnak) + `nimony.paths` + `pnak.nif` (lockfile, cuando exista) |
 
 ### Inspiración declarada
 
@@ -97,7 +97,7 @@ Nombre: **stratus**. Paquete `stratus` (módulos `stratus/http` y `stratus/serve
 ### Reglas de dependencia
 
 - **Las hojas no conocen a nadie.** Ningún paquete independiente nombra tipos de stratus en su API pública; solo std y tipos propios.
-- **El chequeo barato es el `.nimble`:** el `requires` de una hoja tiene cero entradas `stratus*`. El chequeo profundo es la clausura de imports vía NIF.
+- **El chequeo barato es el manifiesto:** el `requires` de una hoja (`<pkg>.nimk`, y el `.nimble` renderizado) tiene cero entradas `stratus*`. El chequeo profundo es la clausura de imports vía NIF.
 - **El glue vive arriba, nunca en la hoja** (app / bundle / paquete de integración).
 - **No hay paquete de vocabulario propio.** std ya es el vocabulario.
 - **Dirección del DI:** los paquetes independientes no consumen el DI; el DI (o el bundle/app) consume los paquetes. Los providers los escribe quien compone.
@@ -113,7 +113,7 @@ stratus/serve  ← initIoRing + initPool + accept loop + lanes + shutdown.
 (stratus/kit)  ← opcional, M3: solo si el plugin genera cadenas monomorfizadas.
 `@
 
-Cada capa es un paquete `.nimble` independiente. El bundle (si existe) está arriba de todo y nadie puede depender de él.
+Cada capa es un paquete independiente (manifiesto `.nimk`; `.nimble` renderizado para pnak). El bundle (si existe) está arriba de todo y nadie puede depender de él.
 
 ### 4.1 `vessel` — el kernel de inyección
 
@@ -375,7 +375,7 @@ Mismo `Fault`, dos representaciones, cero ramas por estilo en el kernel. La form
 ## 7. Tests de aceptación
 
 1. **Independencia de hojas (build test):** una hoja + `std/httpserver`, sin stratus, compila y sirve.
-2. **`.nimble` limpio:** ningún `requires` de una hoja empieza con `stratus`.
+2. **Manifiesto limpio:** ningún `requires` de una hoja (`.nimk` / `.nimble` renderizado) empieza con `stratus`.
 3. **Clausura NIF:** un tool lee el grafo y falla si la clausura de una hoja contiene `stratus/http` o el bundle.
 4. **Doble montaje:** `/api` + `/internal`, mismo grafo, mismo `seal()`, mismo `Fault` → dos representaciones.
 5. **Fake en tests** vía `override` sin tocar handlers.
@@ -424,7 +424,7 @@ test de regresión histórico.
 
 | Hito | Contenido | Criterio de salida |
 |---|---|---|
-| **F0** | monorepo `stratus/`: paquetes `.nimble`, `nimony.paths`, `pnak.nif`, CI con los checks 2 y 3 | `nimony c` de un hello-world del monorepo |
+| **F0** | monorepo `stratus/`: manifiestos `.nimk` (con `.nimble` renderizado para pnak), `nimony.paths`, `pnak.nif`, CI con los checks 2 y 3 | `nimony c` de un hello-world del monorepo |
 | **M0** | `dep` completo + consumidor headless | test 6; `override`; dos scopes |
 | **M1** | `http` mínimo: Exchange, Response, Fault, IntoResponse, `problemJson`, adapter a `std/httpserver`, costura | GET real; 404 por Fault; streaming; handler sin socket |
 | **M2** | router + `mount` + `seal` + manifest | tests 4 y 6 |

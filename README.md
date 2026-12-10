@@ -4,7 +4,7 @@ Backend para **Nimony 0.6.5**. Sin motor de templates (el shell HTML es un
 proc), sin SQL/DB y sin `async`/`await`. El documento de diseño es
 [docs/backend-design.md](docs/backend-design.md).
 
-Es **un solo paquete** (`stratus.nimble`): `http` y `serve` son módulos con una
+Es **un solo paquete** (manifiesto `stratus.nimk`; el `.nimble` se renderiza para pnak): `http` y `serve` son módulos con una
 frontera interna. La inyección de dependencias vive en **`vessel`**, una hoja
 independiente que stratus requiere y que el paraguas `import stratus`
 re-exporta.
